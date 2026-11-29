@@ -63,7 +63,7 @@ results = carbium.batch([("getSlot", []), ("getHealth", [])])
 # A transaction your own wallet signed, sent as base64. It is never sent twice.
 signature = carbium.send_transaction(signed_base64, {"encoding": "base64"})
 
-# A quote, and one with a cap on the accounts the swap instruction may carry and your own integrator fee.
+# A quote, and one with an account cap (the transaction loads, or the router instruction lists, at most this many) and your own integrator fee.
 quote = carbium.quote(src_mint=SOL, dst_mint=USDC, amount_in=100_000_000, slippage_bps=50)
 capped = carbium.quote(src_mint=SOL, dst_mint=USDC, amount_in=100_000_000, slippage_bps=50,
                        maxAccounts=32, integrator_fee_bps=25, integrator_fee_account=treasury)

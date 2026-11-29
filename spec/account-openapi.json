@@ -2913,7 +2913,7 @@
   "/v1/keys/{id}/limits": {
    "patch": {
     "operationId": "patch_v1_keys_id_limits",
-    "summary": "{max_connections, max_inflight}; the WebSocket and stream doors follow within 5 minutes",
+    "summary": "{max_connections, max_inflight}; stored on the key, not enforced: the doors apply the account's plan caps",
     "description": "Request: {max_connections, max_inflight}: 0 to 10,000 each; 0 or left out is the plan's own number, and both are replaced together.",
     "security": [
      {
@@ -2926,7 +2926,7 @@
     "x-scope": "keys:write",
     "responses": {
      "200": {
-      "description": "{max_connections, max_inflight}; the WebSocket and stream doors follow within 5 minutes",
+      "description": "{max_connections, max_inflight}; stored on the key, not enforced: the doors apply the account's plan caps",
       "content": {
        "application/json": {
         "schema": {
@@ -4657,13 +4657,13 @@
   "/v1/login/pin": {
    "post": {
     "operationId": "post_v1_login_pin",
-    "summary": "{pin_token}: a six-digit code is mailed; the answer is the same for every address",
-    "description": "Request: {email}, and pow for an address with no account yet.",
+    "summary": "{pin_token}: a six-digit code is mailed. 400 without a valid pow; a new address may get 429 (too many new accounts from its network today) or 403",
+    "description": "Request: {email, pow}: pow from GET /v1/signup/challenge, for every address.",
     "security": [],
     "x-scope": null,
     "responses": {
      "200": {
-      "description": "{pin_token}: a six-digit code is mailed; the answer is the same for every address",
+      "description": "{pin_token}: a six-digit code is mailed. 400 without a valid pow; a new address may get 429 (too many new accounts from its network today) or 403",
       "content": {
        "application/json": {
         "schema": {

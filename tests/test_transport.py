@@ -13,7 +13,7 @@ import traceback
 
 import pytest
 
-from carbium import AsyncCarbium, Carbium, CarbiumAccount, CarbiumDca, CarbiumError, CarbiumSocket, CarbiumTokens
+from carbium import AsyncCarbium, Carbium, CarbiumAccount, CarbiumDca, CarbiumError, CarbiumSocket, CarbiumTokens, redact
 
 from conftest import err, ok
 
@@ -198,6 +198,17 @@ def test_no_key_or_secret_survives_in_anything_an_error_shows(planted):
         assert value not in shown
     assert "c_serv_…" in shown and "api-key=…" in shown
     assert KEY not in repr(client(planted)) and KEY not in str(client(planted))
+
+
+def test_a_key_is_cut_wherever_its_label_appears_after_a_letter_a_digit_an_underscore_or_a_symbol():
+    tail = "ABCDEFGHIJKLMNOP"
+    assert redact("1c_acct_" + tail) == "1c_acct_…"  # a digit before the label let it through whole
+    assert redact("xc_serv_" + tail) == "xc_serv_…"  # and a letter
+    assert redact("x_c_serv_" + tail) == "x_c_serv_…"  # \b let it through whole
+    assert redact("_whsec_" + tail) == "_whsec_…"
+    assert redact("id=_c_acct_" + tail + " and (c_serv_" + tail + ")") == "id=_c_acct_… and (c_serv_…)"
+    # the accepted cost: a label inside a longer word loses its tail too
+    assert redact("sync" + "_acct_balance and magi" + "c_serv_" + "status") == "sync" + "_acct_… and magi" + "c_serv_…"
 
 
 def test_a_key_of_the_wrong_kind_or_in_the_address_is_refused_at_once():

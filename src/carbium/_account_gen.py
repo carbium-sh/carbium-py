@@ -630,7 +630,7 @@ class AccountMethods:
         return self._request("keys_set_allowlist", f"/v1/keys/{_int(id)}/allowlist", body=body)
 
     def keys_set_limits(self, id: int, body: KeysLimitsReq | None = None) -> KeysLimitsResp:
-        """PATCH /v1/keys/{id}/limits: {max_connections, max_inflight}; the WebSocket and stream doors follow within 5 minutes. Request: {max_connections, max_inflight}: 0 to 10,000 each; 0 or left out is the plan's own number, and both are replaced together."""
+        """PATCH /v1/keys/{id}/limits: {max_connections, max_inflight}; stored on the key, not enforced: the doors apply the account's plan caps. Request: {max_connections, max_inflight}: 0 to 10,000 each; 0 or left out is the plan's own number, and both are replaced together."""
         return self._request("keys_set_limits", f"/v1/keys/{_int(id)}/limits", body={} if body is None else body)
 
     def webhooks_list(self) -> list[WebhooksWebhookView]:
@@ -758,7 +758,7 @@ class AccountMethods:
         return self._request("wallet_login", "/v1/auth/wallet", body=body)
 
     def pin_start(self, body: SignupPinStartReq) -> SignupPinStartResp:
-        """POST /v1/login/pin: {pin_token}: a six-digit code is mailed; the answer is the same for every address. Request: {email}, and pow for an address with no account yet."""
+        """POST /v1/login/pin: {pin_token}: a six-digit code is mailed. 400 without a valid pow; a new address may get 429 (too many new accounts from its network today) or 403. Request: {email, pow}: pow from GET /v1/signup/challenge, for every address."""
         return self._request("pin_start", "/v1/login/pin", body=body)
 
     def pin_verify(self, body: SignupPinVerifyReq) -> SignupSessionResp:
@@ -849,7 +849,7 @@ class AsyncAccountMethods:
         return await self._request("keys_set_allowlist", f"/v1/keys/{_int(id)}/allowlist", body=body)
 
     async def keys_set_limits(self, id: int, body: KeysLimitsReq | None = None) -> KeysLimitsResp:
-        """PATCH /v1/keys/{id}/limits: {max_connections, max_inflight}; the WebSocket and stream doors follow within 5 minutes. Request: {max_connections, max_inflight}: 0 to 10,000 each; 0 or left out is the plan's own number, and both are replaced together."""
+        """PATCH /v1/keys/{id}/limits: {max_connections, max_inflight}; stored on the key, not enforced: the doors apply the account's plan caps. Request: {max_connections, max_inflight}: 0 to 10,000 each; 0 or left out is the plan's own number, and both are replaced together."""
         return await self._request("keys_set_limits", f"/v1/keys/{_int(id)}/limits", body={} if body is None else body)
 
     async def webhooks_list(self) -> list[WebhooksWebhookView]:
@@ -977,7 +977,7 @@ class AsyncAccountMethods:
         return await self._request("wallet_login", "/v1/auth/wallet", body=body)
 
     async def pin_start(self, body: SignupPinStartReq) -> SignupPinStartResp:
-        """POST /v1/login/pin: {pin_token}: a six-digit code is mailed; the answer is the same for every address. Request: {email}, and pow for an address with no account yet."""
+        """POST /v1/login/pin: {pin_token}: a six-digit code is mailed. 400 without a valid pow; a new address may get 429 (too many new accounts from its network today) or 403. Request: {email, pow}: pow from GET /v1/signup/challenge, for every address."""
         return await self._request("pin_start", "/v1/login/pin", body=body)
 
     async def pin_verify(self, body: SignupPinVerifyReq) -> SignupSessionResp:

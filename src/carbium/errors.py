@@ -4,8 +4,10 @@ from __future__ import annotations
 import re
 from typing import Any
 
+# The label is cut wherever it appears, after a letter or a digit too (1c_acct_…), as carbium-rs does; a longer word
+# holding one loses its tail.
 _PATTERNS = (
-    (re.compile(r"\b(c_serv_|c_acct_|whsec_)[A-Za-z0-9+/=_-]+"), r"\1…"),
+    (re.compile(r"(c_serv_|c_acct_|whsec_)[A-Za-z0-9+/=_-]+"), r"\1…"),
     (re.compile(r"((?:api[-_]?key|apiKey|token)=)[^&\s\"'<>]+", re.IGNORECASE), r"\1…"),
     (re.compile(r"(api-key\.)[A-Za-z0-9_-]+"), r"\1…"),
 )
