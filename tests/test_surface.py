@@ -156,7 +156,7 @@ def test_every_account_operation_has_a_typed_call_and_nothing_else_does(planted)
     assert each(type("Crossed", (CarbiumAccount,), {"keys_revoke": revoke})) == [
         "served but no call sends it: POST /v1/keys/{id}/revoke", "POST /v1/keys/{id}/rotate is sent by 2 calls"]
     routes = asyncio.run(http_routes(planted, account_clients(planted, CarbiumAccount)))
-    assert route_problems(routes, ACCOUNT_ROUTES) == [] and len(routes) == len(ACCOUNT_ROUTES) == 53
+    assert route_problems(routes, ACCOUNT_ROUTES) == [] and len(routes) == len(ACCOUNT_ROUTES) == 54
 
 
 def test_the_async_account_client_has_the_same_calls(planted):

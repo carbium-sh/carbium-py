@@ -43,6 +43,7 @@ NAMES = {
     "GET /v1/keys/load": "usage_load",
     "GET /v1/usage/hourly": "usage_hourly",
     "GET /v1/usage/latency": "usage_latency",
+    "GET /v1/usage/quote": "usage_quote",
     "GET /v1/account": "account_get",
     "DELETE /v1/account": "account_delete",
     "GET /v1/account/deletion": "account_deletion",

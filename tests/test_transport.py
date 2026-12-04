@@ -456,6 +456,18 @@ def test_a_quote_sends_the_account_cap_and_the_integrator_fee_under_their_long_n
     assert [r["json"]["params"] for r in planted.requests] == [{**base, "maxAccounts": 8, "integrator_fee_bps": 25, "integrator_fee_account": SYSTEM}, base]
 
 
+def test_a_quote_sends_the_signing_wallet_usd_and_xmm_and_a_swap_sends_its_fee_payer(planted):
+    planted.answer(200, ok({"quoteId": "q", "feeSkipped": "waived"}))
+    planted.answer(200, ok({"transaction": "t", "feeSkipped": "waived", "feePayer": SYSTEM}))
+    c = client(planted)
+    assert c.quote(src_mint=SOL, dst_mint=USDC, amount_in=1, slippage_bps=50, user_pubkey=SYSTEM, usd=True, xmm=0)["feeSkipped"] == "waived"
+    c.swap(quote_id="q", user_pubkey=SYSTEM, fee_payer=SYSTEM)
+    assert [r["json"]["params"] for r in planted.requests] == [
+        {"src_mint": SOL, "dst_mint": USDC, "amount_in": 1, "slippage_bps": 50, "user_pubkey": SYSTEM, "usd": True, "xmm": 0},
+        {"quote_id": "q", "user_pubkey": SYSTEM, "fee_payer": SYSTEM},
+    ]
+
+
 def attribute_walk(root, depth: int = 4) -> list:
     """Every object reachable through attribute dicts, dict values, lists and tuples, the way an error reporter or a
     debug log walks an object's attributes."""

@@ -243,6 +243,24 @@ class UsageLatencyRow(TypedDict):
     p95_ms: Number | None
     p99_ms: Number | None
 
+class UsageQuoteLine(TypedDict):
+    method: str
+    upstream: str
+    calls: int
+    failed: int
+    refused: int | None
+    credits_charged: int
+    p50_ms: Number | None
+    p99_ms: Number | None
+
+UsageQuoteGap = TypedDict("UsageQuoteGap", {"from": "str", "to": "str"})
+
+class UsageQuoteUsage(TypedDict):
+    hours_span: int
+    hours_known: int
+    unknown: list[UsageQuoteGap]
+    lines: list[UsageQuoteLine]
+
 class BalanceBalanceView(TypedDict):
     granted: int
     used: int
@@ -269,7 +287,7 @@ class SignupPowInput(TypedDict):
 
 class SignupPinStartReq(TypedDict):
     email: str
-    pow: NotRequired[SignupPowInput]
+    pow: SignupPowInput
     terms_version: NotRequired[str]
 
 class SignupPinStartResp(TypedDict):
@@ -540,6 +558,7 @@ OPERATIONS: dict[str, Operation] = {
     "usage_load": Operation("GET", "/v1/keys/load", ('key', 'session')),
     "usage_hourly": Operation("GET", "/v1/usage/hourly", ('key', 'session')),
     "usage_latency": Operation("GET", "/v1/usage/latency", ('key', 'session')),
+    "usage_quote": Operation("GET", "/v1/usage/quote", ('key', 'session')),
     "account_get": Operation("GET", "/v1/account", ('key', 'session')),
     "account_delete": Operation("DELETE", "/v1/account", ('session',)),
     "account_balance": Operation("GET", "/v1/balance", ('key', 'session')),
@@ -685,6 +704,10 @@ class AccountMethods:
         """GET /v1/usage/latency: [{hour, key_id, method_class, calls, p50_ms, p95_ms, p99_ms}]: milliseconds with up to 3 decimals, kept 90 days. Answers are kept 60 s. Request: none; the same ?from=, ?to= and ?key_id=."""
         return self._request("usage_latency", "/v1/usage/latency", query={"from": from_, "to": to, "key_id": key_id})
 
+    def usage_quote(self, *, from_: str | None = None, to: str | None = None, key_id: int | None = None) -> UsageQuoteUsage:
+        """GET /v1/usage/quote: {hours_span, hours_known, unknown: [{from, to}], lines: [{method, upstream, calls, failed, refused, credits_charged, p50_ms, p99_ms}]}: one line per kind of quote, swap and prices call over the range; upstream tells a quote with USD values (cquote_usd), a gasless swap (swap_gasless) or the older GET quote address (cq1) apart, and "" is a call stopped before it reached a route. failed is answered but not ok, refused is stopped at the door, never both. Refusals are counted on a method's "" line; refused is null on a line where none is counted. p50_ms and p99_ms are milliseconds over answered calls, null when there are none. unknown lists the hours not counted yet (this hour among them); a number is never 0 for not known. A key_id that is not yours is 404. Answers are kept 60 s. Request: none; the same ?from=, ?to= and ?key_id= as GET /v1/usage."""
+        return self._request("usage_quote", "/v1/usage/quote", query={"from": from_, "to": to, "key_id": key_id})
+
     def account_get(self) -> SignupAccountFull:
         """GET /v1/account: {account_id, email, wallet, status, created_at, tier, term, payments}: the plan and its term, and the last 24 payments. Request: none."""
         return self._request("account_get", "/v1/account")
@@ -742,7 +765,7 @@ class AccountMethods:
         return self._request("revoke_account_api_key", f"/v1/account/api-keys/{_int(id)}")
 
     def signup_challenge(self) -> SignupChallengeResp:
-        """GET /v1/signup/challenge: {challenge, difficulty}: a proof-of-work puzzle, asked for by a first sign-in. Request: none."""
+        """GET /v1/signup/challenge: {challenge, difficulty}: a one-use proof-of-work puzzle; every POST /v1/login/pin takes a solved one, and so does a first wallet sign-in. Request: none."""
         return self._request("signup_challenge", "/v1/signup/challenge")
 
     def terms(self) -> SignupTerms:
@@ -758,7 +781,7 @@ class AccountMethods:
         return self._request("wallet_login", "/v1/auth/wallet", body=body)
 
     def pin_start(self, body: SignupPinStartReq) -> SignupPinStartResp:
-        """POST /v1/login/pin: {pin_token}: a six-digit code is mailed. 400 without a valid pow; a new address may get 429 (too many new accounts from its network today) or 403. Request: {email, pow}: pow from GET /v1/signup/challenge, for every address."""
+        """POST /v1/login/pin: {pin_token}: a six-digit code is mailed. 400 without a valid pow or the current terms_version; 429 after too many sign-in calls from one IP address; a new address may also get 403 (its network is refused), 429 (too many new accounts from its IP address in 24 hours) or 409 (another request opened the same address first). Request: {email, pow, terms_version}: pow from a new GET /v1/signup/challenge on every request, for every address; terms_version from GET /v1/terms."""
         return self._request("pin_start", "/v1/login/pin", body=body)
 
     def pin_verify(self, body: SignupPinVerifyReq) -> SignupSessionResp:
@@ -904,6 +927,10 @@ class AsyncAccountMethods:
         """GET /v1/usage/latency: [{hour, key_id, method_class, calls, p50_ms, p95_ms, p99_ms}]: milliseconds with up to 3 decimals, kept 90 days. Answers are kept 60 s. Request: none; the same ?from=, ?to= and ?key_id=."""
         return await self._request("usage_latency", "/v1/usage/latency", query={"from": from_, "to": to, "key_id": key_id})
 
+    async def usage_quote(self, *, from_: str | None = None, to: str | None = None, key_id: int | None = None) -> UsageQuoteUsage:
+        """GET /v1/usage/quote: {hours_span, hours_known, unknown: [{from, to}], lines: [{method, upstream, calls, failed, refused, credits_charged, p50_ms, p99_ms}]}: one line per kind of quote, swap and prices call over the range; upstream tells a quote with USD values (cquote_usd), a gasless swap (swap_gasless) or the older GET quote address (cq1) apart, and "" is a call stopped before it reached a route. failed is answered but not ok, refused is stopped at the door, never both. Refusals are counted on a method's "" line; refused is null on a line where none is counted. p50_ms and p99_ms are milliseconds over answered calls, null when there are none. unknown lists the hours not counted yet (this hour among them); a number is never 0 for not known. A key_id that is not yours is 404. Answers are kept 60 s. Request: none; the same ?from=, ?to= and ?key_id= as GET /v1/usage."""
+        return await self._request("usage_quote", "/v1/usage/quote", query={"from": from_, "to": to, "key_id": key_id})
+
     async def account_get(self) -> SignupAccountFull:
         """GET /v1/account: {account_id, email, wallet, status, created_at, tier, term, payments}: the plan and its term, and the last 24 payments. Request: none."""
         return await self._request("account_get", "/v1/account")
@@ -961,7 +988,7 @@ class AsyncAccountMethods:
         return await self._request("revoke_account_api_key", f"/v1/account/api-keys/{_int(id)}")
 
     async def signup_challenge(self) -> SignupChallengeResp:
-        """GET /v1/signup/challenge: {challenge, difficulty}: a proof-of-work puzzle, asked for by a first sign-in. Request: none."""
+        """GET /v1/signup/challenge: {challenge, difficulty}: a one-use proof-of-work puzzle; every POST /v1/login/pin takes a solved one, and so does a first wallet sign-in. Request: none."""
         return await self._request("signup_challenge", "/v1/signup/challenge")
 
     async def terms(self) -> SignupTerms:
@@ -977,7 +1004,7 @@ class AsyncAccountMethods:
         return await self._request("wallet_login", "/v1/auth/wallet", body=body)
 
     async def pin_start(self, body: SignupPinStartReq) -> SignupPinStartResp:
-        """POST /v1/login/pin: {pin_token}: a six-digit code is mailed. 400 without a valid pow; a new address may get 429 (too many new accounts from its network today) or 403. Request: {email, pow}: pow from GET /v1/signup/challenge, for every address."""
+        """POST /v1/login/pin: {pin_token}: a six-digit code is mailed. 400 without a valid pow or the current terms_version; 429 after too many sign-in calls from one IP address; a new address may also get 403 (its network is refused), 429 (too many new accounts from its IP address in 24 hours) or 409 (another request opened the same address first). Request: {email, pow, terms_version}: pow from a new GET /v1/signup/challenge on every request, for every address; terms_version from GET /v1/terms."""
         return await self._request("pin_start", "/v1/login/pin", body=body)
 
     async def pin_verify(self, body: SignupPinVerifyReq) -> SignupSessionResp:

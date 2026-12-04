@@ -85,6 +85,10 @@ The integrator fee is taken in the token `integratorFee.mint` names. A token fee
 account, which must already exist; a fee that cannot be paid is skipped and the swap still lands. A quote with no route
 under `maxAccounts` answers `-32055` (kind `route`): change the ask, a retry gives the same answer.
 
+Name the wallet that will sign with `user_pubkey=`: a wallet on Carbium's fee list is quoted with no router fee
+(`feeSkipped` is `"waived"` and `platformFee` absent) unless you ask an integrator fee. `xmm=0` keeps the xMM venue
+out of the route, and `usd=True` adds `srcAmountUsd` and `dstAmountUsd`, or `usdUnavailable`.
+
 Check a swap transaction before your wallet signs it: a tampered answer can take more than the quote says. Sign only a
 version 0 transaction that your wallet alone signs and pays for and that holds nothing but a compute-unit limit and price
 under your cap, idempotent creates of your own token accounts, and one Carbium Router instruction
@@ -220,7 +224,7 @@ created = account.webhooks_create({"key_id": keys[0]["key_id"], "url": "https://
 result = account.webhooks_test(created["webhook"]["webhook_id"])  # read result["outcome"]
 ```
 
-Every operation of the account API has one call, generated from its description, 53 in all. The names are the
+Every operation of the account API has one call, generated from its description, 54 in all. The names are the
 TypeScript SDK's in snake case: `keys_list`, `keys_create`, `keys_rotate`, `webhooks_test`, `usage_daily`,
 `account_balance`, `self`, `activity`, and so on. Path ids are integers. A call that takes a session (made by a
 sign-in) is refused before it is sent when the client holds only an account key: pass `session_token=` for those.

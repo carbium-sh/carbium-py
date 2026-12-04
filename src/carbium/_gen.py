@@ -388,6 +388,10 @@ class Quote(TypedDict):
     routePlan: list[RouteLeg]
     quoteId: str
     platformFee: NotRequired[QuotePlatformFee]
+    feeSkipped: NotRequired[Literal['waived', 'no_sol']]
+    srcAmountUsd: NotRequired[Number | None]
+    dstAmountUsd: NotRequired[Number | None]
+    usdUnavailable: NotRequired[Literal[True]]
     integratorFee: NotRequired[QuoteIntegratorFee]
     txVersion: NotRequired[Literal[1]]
     swapTag: NotRequired[Literal[1]]
@@ -430,6 +434,9 @@ class QuoteParams(TypedDict):
     maxAccounts: NotRequired[Number]
     integrator_fee_bps: NotRequired[Number | str]
     integrator_fee_account: NotRequired[Base58]
+    user_pubkey: NotRequired[Base58]
+    usd: NotRequired[bool]
+    xmm: NotRequired[Literal[0, 1]]
 
 class Reward(TypedDict):
     pubkey: Base58
@@ -530,6 +537,13 @@ class SimulateTransactionResult(TypedDict):
     returnData: NotRequired[SimulateTransactionResultReturnData0 | None]
     innerInstructions: NotRequired[list[InnerInstructions] | None]
     replacementBlockhash: NotRequired[SimulateTransactionResultReplacementBlockhash0 | None]
+    fee: NotRequired[Number | None]
+    preBalances: NotRequired[list[Number] | None]
+    postBalances: NotRequired[list[Number] | None]
+    preTokenBalances: NotRequired[list[TokenBalance] | None]
+    postTokenBalances: NotRequired[list[TokenBalance] | None]
+    loadedAddresses: NotRequired[LoadedAddresses | None]
+    loadedAccountsDataSize: NotRequired[Number | None]
 
 class SimulateTransactionResultReturnData0(TypedDict):
     programId: Base58
@@ -563,7 +577,11 @@ class Swap(TypedDict):
     ataCreates: Number
     txVersion: NotRequired[Literal[1]]
     swapTag: NotRequired[Literal[1]]
+    feeSkipped: NotRequired[Literal['waived', 'no_sol']]
     routeRerouted: NotRequired[SwapRouteRerouted]
+    feePayer: NotRequired[Base58]
+    gaslessAdvanceLamports: NotRequired[str]
+    gaslessReimburseLamports: NotRequired[str]
 
 class SwapRouteRerouted(TypedDict):
     why: str
@@ -576,6 +594,7 @@ class SwapParams(TypedDict):
     quote_id: str
     user_pubkey: Base58
     compute_unit_price_micro_lamports: NotRequired[Number | None]
+    fee_payer: NotRequired[Base58 | None]
 
 class TokenAccountsFilterValue0(TypedDict):
     mint: Base58
@@ -1154,8 +1173,8 @@ class RpcMethods:
     def qn_estimate_priority_fees(self, *, last_n_blocks: Number | None = None, account: Base58 | None = None, api_version: Number | None = None) -> QnPriorityFees:
         return self._call("qn_estimatePriorityFees", _named({"last_n_blocks": last_n_blocks, "account": account, "api_version": api_version}))
 
-    def quote(self, *, src_mint: Base58, dst_mint: Base58, amount_in: Number | str, slippage_bps: Number, dex: str | list[str] | None = None, dexes: str | list[str] | None = None, txVersion: Literal[0, 1] | None = None, swapTag: Literal[0, 1] | None = None, maxAccounts: Number | None = None, integrator_fee_bps: Number | str | None = None, integrator_fee_account: Base58 | None = None) -> Quote:
-        return self._call("quote", _named({"src_mint": src_mint, "dst_mint": dst_mint, "amount_in": amount_in, "slippage_bps": slippage_bps, "dex": dex, "dexes": dexes, "txVersion": txVersion, "swapTag": swapTag, "maxAccounts": maxAccounts, "integrator_fee_bps": integrator_fee_bps, "integrator_fee_account": integrator_fee_account}))
+    def quote(self, *, src_mint: Base58, dst_mint: Base58, amount_in: Number | str, slippage_bps: Number, dex: str | list[str] | None = None, dexes: str | list[str] | None = None, txVersion: Literal[0, 1] | None = None, swapTag: Literal[0, 1] | None = None, maxAccounts: Number | None = None, integrator_fee_bps: Number | str | None = None, integrator_fee_account: Base58 | None = None, user_pubkey: Base58 | None = None, usd: bool | None = None, xmm: Literal[0, 1] | None = None) -> Quote:
+        return self._call("quote", _named({"src_mint": src_mint, "dst_mint": dst_mint, "amount_in": amount_in, "slippage_bps": slippage_bps, "dex": dex, "dexes": dexes, "txVersion": txVersion, "swapTag": swapTag, "maxAccounts": maxAccounts, "integrator_fee_bps": integrator_fee_bps, "integrator_fee_account": integrator_fee_account, "user_pubkey": user_pubkey, "usd": usd, "xmm": xmm}))
 
     def search_assets(self, *, page: Number | None = None, limit: Number | None = None, cursor: str | None = None, before: str | None = None, after: str | None = None, sortBy: DasSort | None = None, options: DasDisplayOptions | None = None, displayOptions: DasDisplayOptions | None = None, ownerAddress: Base58 | None = None, creatorAddress: Base58 | None = None, creatorVerified: bool | None = None, authorityAddress: Base58 | None = None, grouping: DasGrouping | None = None, interface: str | None = None, tokenType: DasTokenType | None = None, frozen: bool | None = None, delegate: Base58 | None = None, burnt: bool | None = None, compressed: bool | None = None, negate: Literal[False] | None = None, conditionType: Literal['all'] | None = None) -> DasAssetList:
         return self._call("searchAssets", _named({"page": page, "limit": limit, "cursor": cursor, "before": before, "after": after, "sortBy": sortBy, "options": options, "displayOptions": displayOptions, "ownerAddress": ownerAddress, "creatorAddress": creatorAddress, "creatorVerified": creatorVerified, "authorityAddress": authorityAddress, "grouping": grouping, "interface": interface, "tokenType": tokenType, "frozen": frozen, "delegate": delegate, "burnt": burnt, "compressed": compressed, "negate": negate, "conditionType": conditionType}))
@@ -1166,8 +1185,8 @@ class RpcMethods:
     def simulate_transaction(self, transaction: str, config: SimulateTransactionConfig | None = None) -> WithContext_SimulateTransactionResult:
         return self._call("simulateTransaction", _positional(transaction, config))
 
-    def swap(self, *, quote_id: str, user_pubkey: Base58, compute_unit_price_micro_lamports: Number | None | None = None) -> Swap:
-        return self._call("swap", _named({"quote_id": quote_id, "user_pubkey": user_pubkey, "compute_unit_price_micro_lamports": compute_unit_price_micro_lamports}))
+    def swap(self, *, quote_id: str, user_pubkey: Base58, compute_unit_price_micro_lamports: Number | None | None = None, fee_payer: Base58 | None | None = None) -> Swap:
+        return self._call("swap", _named({"quote_id": quote_id, "user_pubkey": user_pubkey, "compute_unit_price_micro_lamports": compute_unit_price_micro_lamports, "fee_payer": fee_payer}))
 
 
 class AsyncRpcMethods:
@@ -1365,8 +1384,8 @@ class AsyncRpcMethods:
     async def qn_estimate_priority_fees(self, *, last_n_blocks: Number | None = None, account: Base58 | None = None, api_version: Number | None = None) -> QnPriorityFees:
         return await self._call("qn_estimatePriorityFees", _named({"last_n_blocks": last_n_blocks, "account": account, "api_version": api_version}))
 
-    async def quote(self, *, src_mint: Base58, dst_mint: Base58, amount_in: Number | str, slippage_bps: Number, dex: str | list[str] | None = None, dexes: str | list[str] | None = None, txVersion: Literal[0, 1] | None = None, swapTag: Literal[0, 1] | None = None, maxAccounts: Number | None = None, integrator_fee_bps: Number | str | None = None, integrator_fee_account: Base58 | None = None) -> Quote:
-        return await self._call("quote", _named({"src_mint": src_mint, "dst_mint": dst_mint, "amount_in": amount_in, "slippage_bps": slippage_bps, "dex": dex, "dexes": dexes, "txVersion": txVersion, "swapTag": swapTag, "maxAccounts": maxAccounts, "integrator_fee_bps": integrator_fee_bps, "integrator_fee_account": integrator_fee_account}))
+    async def quote(self, *, src_mint: Base58, dst_mint: Base58, amount_in: Number | str, slippage_bps: Number, dex: str | list[str] | None = None, dexes: str | list[str] | None = None, txVersion: Literal[0, 1] | None = None, swapTag: Literal[0, 1] | None = None, maxAccounts: Number | None = None, integrator_fee_bps: Number | str | None = None, integrator_fee_account: Base58 | None = None, user_pubkey: Base58 | None = None, usd: bool | None = None, xmm: Literal[0, 1] | None = None) -> Quote:
+        return await self._call("quote", _named({"src_mint": src_mint, "dst_mint": dst_mint, "amount_in": amount_in, "slippage_bps": slippage_bps, "dex": dex, "dexes": dexes, "txVersion": txVersion, "swapTag": swapTag, "maxAccounts": maxAccounts, "integrator_fee_bps": integrator_fee_bps, "integrator_fee_account": integrator_fee_account, "user_pubkey": user_pubkey, "usd": usd, "xmm": xmm}))
 
     async def search_assets(self, *, page: Number | None = None, limit: Number | None = None, cursor: str | None = None, before: str | None = None, after: str | None = None, sortBy: DasSort | None = None, options: DasDisplayOptions | None = None, displayOptions: DasDisplayOptions | None = None, ownerAddress: Base58 | None = None, creatorAddress: Base58 | None = None, creatorVerified: bool | None = None, authorityAddress: Base58 | None = None, grouping: DasGrouping | None = None, interface: str | None = None, tokenType: DasTokenType | None = None, frozen: bool | None = None, delegate: Base58 | None = None, burnt: bool | None = None, compressed: bool | None = None, negate: Literal[False] | None = None, conditionType: Literal['all'] | None = None) -> DasAssetList:
         return await self._call("searchAssets", _named({"page": page, "limit": limit, "cursor": cursor, "before": before, "after": after, "sortBy": sortBy, "options": options, "displayOptions": displayOptions, "ownerAddress": ownerAddress, "creatorAddress": creatorAddress, "creatorVerified": creatorVerified, "authorityAddress": authorityAddress, "grouping": grouping, "interface": interface, "tokenType": tokenType, "frozen": frozen, "delegate": delegate, "burnt": burnt, "compressed": compressed, "negate": negate, "conditionType": conditionType}))
@@ -1377,5 +1396,5 @@ class AsyncRpcMethods:
     async def simulate_transaction(self, transaction: str, config: SimulateTransactionConfig | None = None) -> WithContext_SimulateTransactionResult:
         return await self._call("simulateTransaction", _positional(transaction, config))
 
-    async def swap(self, *, quote_id: str, user_pubkey: Base58, compute_unit_price_micro_lamports: Number | None | None = None) -> Swap:
-        return await self._call("swap", _named({"quote_id": quote_id, "user_pubkey": user_pubkey, "compute_unit_price_micro_lamports": compute_unit_price_micro_lamports}))
+    async def swap(self, *, quote_id: str, user_pubkey: Base58, compute_unit_price_micro_lamports: Number | None | None = None, fee_payer: Base58 | None | None = None) -> Swap:
+        return await self._call("swap", _named({"quote_id": quote_id, "user_pubkey": user_pubkey, "compute_unit_price_micro_lamports": compute_unit_price_micro_lamports, "fee_payer": fee_payer}))

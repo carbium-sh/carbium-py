@@ -1242,6 +1242,104 @@
      "p99_ms"
     ]
    },
+   "usage.QuoteLine": {
+    "type": "object",
+    "properties": {
+     "method": {
+      "type": "string"
+     },
+     "upstream": {
+      "type": "string"
+     },
+     "calls": {
+      "type": "integer",
+      "format": "int64"
+     },
+     "failed": {
+      "type": "integer",
+      "format": "int64"
+     },
+     "refused": {
+      "type": [
+       "integer",
+       "null"
+      ],
+      "format": "int64"
+     },
+     "credits_charged": {
+      "type": "integer",
+      "format": "int64"
+     },
+     "p50_ms": {
+      "type": [
+       "number",
+       "null"
+      ]
+     },
+     "p99_ms": {
+      "type": [
+       "number",
+       "null"
+      ]
+     }
+    },
+    "required": [
+     "method",
+     "upstream",
+     "calls",
+     "failed",
+     "refused",
+     "credits_charged",
+     "p50_ms",
+     "p99_ms"
+    ]
+   },
+   "usage.QuoteGap": {
+    "type": "object",
+    "properties": {
+     "from": {
+      "type": "string"
+     },
+     "to": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "from",
+     "to"
+    ]
+   },
+   "usage.QuoteUsage": {
+    "type": "object",
+    "properties": {
+     "hours_span": {
+      "type": "integer",
+      "format": "int64"
+     },
+     "hours_known": {
+      "type": "integer",
+      "format": "int64"
+     },
+     "unknown": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/usage.QuoteGap"
+      }
+     },
+     "lines": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/usage.QuoteLine"
+      }
+     }
+    },
+    "required": [
+     "hours_span",
+     "hours_known",
+     "unknown",
+     "lines"
+    ]
+   },
    "balance.BalanceView": {
     "type": "object",
     "properties": {
@@ -1360,7 +1458,8 @@
      }
     },
     "required": [
-     "email"
+     "email",
+     "pow"
     ]
    },
    "signup.PinStartResp": {
@@ -3795,6 +3894,82 @@
     ]
    }
   },
+  "/v1/usage/quote": {
+   "get": {
+    "operationId": "get_v1_usage_quote",
+    "summary": "{hours_span, hours_known, unknown: [{from, to}], lines: [{method, upstream, calls, failed, refused, credits_charged, p50_ms, p99_ms}]}: one line per kind of quote, swap and prices call over the range; upstream tells a quote with USD values (cquote_usd), a gasless swap (swap_gasless) or the older GET quote address (cq1) apart, and \"\" is a call stopped before it reached a route. failed is answered but not ok, refused is stopped at the door, never both. Refusals are counted on a method's \"\" line; refused is null on a line where none is counted. p50_ms and p99_ms are milliseconds over answered calls, null when there are none. unknown lists the hours not counted yet (this hour among them); a number is never 0 for not known. A key_id that is not yours is 404. Answers are kept 60 s",
+    "description": "Request: none; the same ?from=, ?to= and ?key_id= as GET /v1/usage.",
+    "security": [
+     {
+      "accountApiKey": []
+     },
+     {
+      "session": []
+     }
+    ],
+    "x-scope": "usage:read",
+    "responses": {
+     "200": {
+      "description": "{hours_span, hours_known, unknown: [{from, to}], lines: [{method, upstream, calls, failed, refused, credits_charged, p50_ms, p99_ms}]}: one line per kind of quote, swap and prices call over the range; upstream tells a quote with USD values (cquote_usd), a gasless swap (swap_gasless) or the older GET quote address (cq1) apart, and \"\" is a call stopped before it reached a route. failed is answered but not ok, refused is stopped at the door, never both. Refusals are counted on a method's \"\" line; refused is null on a line where none is counted. p50_ms and p99_ms are milliseconds over answered calls, null when there are none. unknown lists the hours not counted yet (this hour among them); a number is never 0 for not known. A key_id that is not yours is 404. Answers are kept 60 s",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/usage.QuoteUsage"
+        }
+       }
+      }
+     },
+     "400": {
+      "$ref": "#/components/responses/BadRequest"
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     },
+     "404": {
+      "$ref": "#/components/responses/NotFound"
+     },
+     "429": {
+      "$ref": "#/components/responses/TooMany"
+     },
+     "default": {
+      "$ref": "#/components/responses/Failure"
+     }
+    },
+    "parameters": [
+     {
+      "name": "from",
+      "in": "query",
+      "required": false,
+      "description": "first day, YYYY-MM-DD; with to",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "to",
+      "in": "query",
+      "required": false,
+      "description": "last day, YYYY-MM-DD, included",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "key_id",
+      "in": "query",
+      "required": false,
+      "description": "one service key",
+      "schema": {
+       "type": "integer",
+       "format": "int64"
+      }
+     }
+    ]
+   }
+  },
   "/v1/account": {
    "get": {
     "operationId": "get_v1_account",
@@ -4515,13 +4690,13 @@
   "/v1/signup/challenge": {
    "get": {
     "operationId": "get_v1_signup_challenge",
-    "summary": "{challenge, difficulty}: a proof-of-work puzzle, asked for by a first sign-in",
+    "summary": "{challenge, difficulty}: a one-use proof-of-work puzzle; every POST /v1/login/pin takes a solved one, and so does a first wallet sign-in",
     "description": "Request: none.",
     "security": [],
     "x-scope": null,
     "responses": {
      "200": {
-      "description": "{challenge, difficulty}: a proof-of-work puzzle, asked for by a first sign-in",
+      "description": "{challenge, difficulty}: a one-use proof-of-work puzzle; every POST /v1/login/pin takes a solved one, and so does a first wallet sign-in",
       "content": {
        "application/json": {
         "schema": {
@@ -4657,13 +4832,13 @@
   "/v1/login/pin": {
    "post": {
     "operationId": "post_v1_login_pin",
-    "summary": "{pin_token}: a six-digit code is mailed. 400 without a valid pow; a new address may get 429 (too many new accounts from its network today) or 403",
-    "description": "Request: {email, pow}: pow from GET /v1/signup/challenge, for every address.",
+    "summary": "{pin_token}: a six-digit code is mailed. 400 without a valid pow or the current terms_version; 429 after too many sign-in calls from one IP address; a new address may also get 403 (its network is refused), 429 (too many new accounts from its IP address in 24 hours) or 409 (another request opened the same address first)",
+    "description": "Request: {email, pow, terms_version}: pow from a new GET /v1/signup/challenge on every request, for every address; terms_version from GET /v1/terms.",
     "security": [],
     "x-scope": null,
     "responses": {
      "200": {
-      "description": "{pin_token}: a six-digit code is mailed. 400 without a valid pow; a new address may get 429 (too many new accounts from its network today) or 403",
+      "description": "{pin_token}: a six-digit code is mailed. 400 without a valid pow or the current terms_version; 429 after too many sign-in calls from one IP address; a new address may also get 403 (its network is refused), 429 (too many new accounts from its IP address in 24 hours) or 409 (another request opened the same address first)",
       "content": {
        "application/json": {
         "schema": {
@@ -4674,6 +4849,12 @@
      },
      "400": {
       "$ref": "#/components/responses/BadRequest"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     },
+     "409": {
+      "$ref": "#/components/responses/Conflict"
      },
      "422": {
       "$ref": "#/components/responses/Unreadable"
