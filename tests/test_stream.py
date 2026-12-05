@@ -571,3 +571,17 @@ def test_the_jitter_adds_up_to_one_second_on_top_of_the_wait():
         return delays
 
     assert run(main) == [2.0, 2.999]
+
+
+def test_the_stream_dials_the_host_that_was_checked_as_parsed(monkeypatch):
+    seen = []
+    for kind in ("insecure_channel", "secure_channel"):
+        real = getattr(grpc.aio, kind)
+        monkeypatch.setattr(grpc.aio, kind, lambda target, *a, _real=real, _kind=kind, **k: seen.append((_kind, target)) or _real(target, *a, **k))
+
+    async def main():
+        for endpoint in ("http://[::1]:9", "http://LOCALHOST:9/", "http://127.0.0.1", "https://services.carbium.sh:9443", "https://unix"):
+            await (await CarbiumStream.connect(KEY, endpoint=endpoint)).close()
+    run(main)
+    assert seen == [("insecure_channel", "dns:///[::1]:9"), ("insecure_channel", "dns:///localhost:9"), ("insecure_channel", "dns:///127.0.0.1:80"),
+                    ("secure_channel", "dns:///services.carbium.sh:9443"), ("secure_channel", "dns:///unix:443")]

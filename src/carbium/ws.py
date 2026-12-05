@@ -14,6 +14,7 @@ from websockets.asyncio.client import ClientConnection, connect
 from websockets.exceptions import ConnectionClosed, InvalidHandshake, InvalidStatus, InvalidURI
 
 from ._gen import SUBSCRIPTIONS
+from ._http import checked
 from .errors import CarbiumError, Secret, redact
 from .retry import server_hint_ms
 from .transport import _KEY_IN_URL, _kind
@@ -33,6 +34,13 @@ class _Redacting(logging.LoggerAdapter):
     def log(self, level: int, msg: object, *args: Any, **kwargs: Any) -> None:
         if self.isEnabledFor(level):
             self.logger.log(level, redact(str(msg) % args if args else str(msg)), **kwargs)
+
+
+class _connect(connect):
+    """connect() that follows no redirect, as the HTTP clients refuse a 3xx: the key would go to another address."""
+
+    def process_redirect(self, exc: Exception) -> Exception | str:
+        return exc
 
 
 _LOG = _Redacting(logging.getLogger("carbium.ws"), {})
@@ -88,6 +96,9 @@ class CarbiumSocket:
         self.url = re.sub(r"^http", "ws", url).rstrip("/")
         if _KEY_IN_URL.search(self.url):
             raise CarbiumError("request", "put the key in api_key, not in the url")
+        parsed = checked(self.url, "the url", ("wss", "ws"))
+        if parsed.fragment or not 0 < (parsed.port or 1) < 65536:
+            raise CarbiumError("request", "the url must be wss://host[:port][/path], with no fragment")
         self._key = Secret(key)
         self._on_reseed, self._on_fatal, self._on_error, self._on_state = on_reseed, on_fatal, on_error, on_state
         self._random = _random or random.random
@@ -207,7 +218,7 @@ class CarbiumSocket:
             hint = None
             try:
                 headers = {"x-api-key": self._key.reveal()} if self._key else None  # built for this handshake only
-                ws = await connect(self.url, additional_headers=headers, logger=_LOG, max_size=_MAX_MESSAGE)
+                ws = await _connect(self.url, additional_headers=headers, logger=_LOG, max_size=_MAX_MESSAGE)
             except InvalidStatus as e:
                 status = e.response.status_code
                 if status in (401, 403):
@@ -216,8 +227,8 @@ class CarbiumSocket:
                 if status == 429:
                     hint = server_hint_ms({k.lower(): v for k, v in e.response.headers.raw_items()})
                 info = (1006, f"handshake refused with HTTP {status}")
-            except InvalidURI as e:
-                return self._die(CarbiumError("socket", f"the url cannot be opened: {e}"))
+            except (InvalidURI, ValueError):
+                return self._die(CarbiumError("socket", "the url cannot be opened: use wss://host[:port][/path]"))
             except (OSError, InvalidHandshake, TimeoutError):
                 info = (1006, "handshake failed")
             else:

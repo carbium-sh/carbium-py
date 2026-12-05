@@ -10,6 +10,7 @@ import random
 import re
 from typing import Any, Callable, NamedTuple
 
+from ._http import checked
 from .errors import CarbiumError, Cause, Secret
 from .transport import _KEY_IN_URL
 
@@ -169,12 +170,15 @@ class CarbiumStream:
             raise CarbiumError("auth", "api_key must be the full service key (c_serv_…) with the grpc scope")
         if _KEY_IN_URL.search(endpoint):
             raise CarbiumError("request", "put the key in api_key, not in the endpoint")
-        grpc, _, _ = _modules()
-        scheme, _, target = endpoint.partition("://")
-        if scheme not in ("https", "http") or not target:
+        url = checked(endpoint, "the endpoint")
+        if url.raw_path not in (b"", b"/") or url.fragment:
             raise CarbiumError("request", "the endpoint must be https://host:port, or http://host:port for a local server")
+        # The channel dials the host that was checked, as parsed, never the text after "://".
+        host = f"[{url.host}]" if ":" in url.host else url.host
+        target = f"dns:///{host}:{url.port or (443 if url.scheme == 'https' else 80)}"
+        grpc, _, _ = _modules()
         options = [("grpc.max_receive_message_length", max_message)]
-        channel = grpc.aio.secure_channel(target, grpc.ssl_channel_credentials(), options) if scheme == "https" else grpc.aio.insecure_channel(target, options)
+        channel = grpc.aio.secure_channel(target, grpc.ssl_channel_credentials(), options) if url.scheme == "https" else grpc.aio.insecure_channel(target, options)
         return cls(channel, Secret(api_key))
 
     def _metadata(self) -> tuple[tuple[str, str], ...]:

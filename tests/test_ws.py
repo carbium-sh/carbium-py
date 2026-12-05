@@ -398,3 +398,18 @@ def test_a_bind_waiting_out_a_rate_limit_across_a_reconnect_is_bound_on_the_new_
             await socket.close()
 
     run(main)
+
+
+def test_a_redirected_handshake_is_not_followed_so_the_key_goes_nowhere_else():
+    async def main():
+        async with FakeSocketServer() as other:
+            async with FakeSocketServer(refuse=(302, {"Location": other.url})) as first:
+                socket = CarbiumSocket(KEY, url=first.url, _random=lambda: 0)
+                socket.slot_subscribe(lambda n: None)
+                while len(first.handshakes) < 2 and not other.handshakes:
+                    await asyncio.sleep(0.05)
+                await socket.close()
+                assert first.handshakes[0].headers["x-api-key"] == KEY
+                assert other.handshakes == [], "the redirect was followed and the key went to another address"
+
+    run(main)

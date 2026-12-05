@@ -2,6 +2,7 @@
 answer and decides, and these three APIs leave the retry to the caller."""
 from __future__ import annotations
 
+import ipaddress
 import json
 import re
 from typing import Any, NamedTuple
@@ -56,15 +57,45 @@ class Exchange(NamedTuple):
     timeout: float
 
 
-def checked_url(url: str, what: str) -> str:
-    """An http or https address with a host name. Anything else is refused now, without quoting it, instead of
-    failing later inside the HTTP library."""
+_UNSAFE = re.compile(r"[^\x21-\x7e]|\\")  # a space, a control or non-ASCII character, or a backslash
+_LOOPBACK_V4 = ipaddress.ip_network("127.0.0.0/8")
+
+
+def _loopback(host: str) -> bool:
+    """Whether the parsed host is provably this machine: localhost, an IPv4 address in 127.0.0.0/8 or the IPv6 address
+    ::1. No name is looked up, and an IPv4-mapped or zoned address is not loopback (is_loopback says otherwise)."""
+    if host == "localhost":
+        return True
     try:
-        parsed = httpx.URL(url)
-    except (httpx.InvalidURL, TypeError):
-        parsed = None
-    if parsed is None or parsed.scheme not in ("http", "https") or not parsed.host:
-        raise CarbiumError("request", f"{what} must be an http or https address with a host name")
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    if address.version == 4:
+        return address in _LOOPBACK_V4
+    return address.scope_id is None and int(address) == 1
+
+
+def checked(url: str, what: str, schemes: tuple[str, str] = ("https", "http")) -> httpx.URL:
+    """The address parsed, as the connection will read it. It is refused now, without quoting it, unless it is a
+    schemes[0] address (https or wss), or a schemes[1] address (http or ws) for a loopback host, with a host name and no
+    user or password."""
+    try:
+        parsed = None if _UNSAFE.search(url) else httpx.URL(url)
+        host = parsed.host if parsed is not None else ""  # decodes an xn-- label, which can fail
+    except (httpx.InvalidURL, TypeError, UnicodeError):
+        parsed, host = None, ""
+    if parsed is None or parsed.scheme not in schemes or not host:
+        raise CarbiumError("request", f"{what} must be an absolute {schemes[0]} or {schemes[1]} address with a host name")
+    if parsed.userinfo or "@" in url.partition("://")[2].split("/", 1)[0]:
+        raise CarbiumError("request", f"{what} must not carry a user or password")
+    if parsed.scheme == schemes[1] and not _loopback(host):
+        raise CarbiumError("request", f"use https or wss for {what}: http and ws are only for a loopback host (localhost, 127.0.0.0/8 or [::1]), such as a local stand-in")
+    return parsed
+
+
+def checked_url(url: str, what: str) -> str:
+    """An https address, or an http one for a loopback host, checked by checked()."""
+    checked(url, what)
     return url
 
 

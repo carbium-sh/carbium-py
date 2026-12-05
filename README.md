@@ -123,7 +123,10 @@ by default) is not waited for: the error comes back at once with it in `retry_af
 history", which is retried), unknown methods and every answer marked `retryable: false` are never retried.
 `Carbium(retry=False)` turns retries off; `max_attempts` lowers the attempt count. The account, DCA and token clients
 never retry: they hand back `retryable` and `retry_after_ms`. Keys, session tokens and webhook secrets never appear
-in error messages, data, reprs or logs.
+in error messages, data, reprs or logs. An http:// or ws:// endpoint is refused unless its host is loopback (localhost,
+127.0.0.0/8 or [::1]), so a plain-http endpoint on a LAN host no longer works: use https or wss. The check reads the URL
+only. A proxy set in the environment (`HTTP_PROXY`, `HTTPS_PROXY`) carries even a loopback request unless `NO_PROXY`
+names the host, and an `http_client` you pass in brings its own proxies, redirects and transport: both are outside it.
 
 ## WebSocket subscriptions (asyncio)
 
