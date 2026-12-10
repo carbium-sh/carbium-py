@@ -7,7 +7,7 @@
   "license": {
    "name": "MIT"
   },
-  "x-sdk-commit": "7f992472d8a4424e6852237f5660ffced99cb6cf"
+  "x-sdk-commit": "5a493786a86ae8504ebbe3342d73f29735dc2054"
  },
  "servers": [
   {
@@ -4017,6 +4017,110 @@
    ]
   },
   {
+   "name": "priceSubscribe",
+   "tags": [
+    {
+     "name": "websocket"
+    }
+   ],
+   "servers": [
+    {
+     "name": "websocket",
+     "url": "wss://services.carbium.sh"
+    }
+   ],
+   "paramStructure": "by-position",
+   "params": [
+    {
+     "name": "filter",
+     "required": false,
+     "schema": {
+      "type": "object",
+      "properties": {
+       "mints": {
+        "type": "array",
+        "items": {
+         "$ref": "#/components/schemas/Base58"
+        }
+       }
+      },
+      "required": [
+       "mints"
+      ]
+     }
+    }
+   ],
+   "result": {
+    "name": "subscription",
+    "schema": {
+     "type": "integer"
+    }
+   },
+   "examples": [
+    {
+     "name": "example",
+     "params": [
+      {
+       "name": "filter",
+       "value": {
+        "mints": [
+         "So11111111111111111111111111111111111111112",
+         "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"
+        ]
+       }
+      }
+     ]
+    }
+   ],
+   "x-notification": {
+    "method": "priceNotification",
+    "result": {
+     "$ref": "#/components/schemas/PriceNotification"
+    }
+   }
+  },
+  {
+   "name": "priceUnsubscribe",
+   "tags": [
+    {
+     "name": "websocket"
+    }
+   ],
+   "servers": [
+    {
+     "name": "websocket",
+     "url": "wss://services.carbium.sh"
+    }
+   ],
+   "paramStructure": "by-position",
+   "params": [
+    {
+     "name": "subscription",
+     "required": true,
+     "schema": {
+      "type": "integer"
+     }
+    }
+   ],
+   "result": {
+    "name": "result",
+    "schema": {
+     "type": "boolean"
+    }
+   },
+   "examples": [
+    {
+     "name": "example",
+     "params": [
+      {
+       "name": "subscription",
+       "value": 1
+      }
+     ]
+    }
+   ]
+  },
+  {
    "name": "programSubscribe",
    "tags": [
     {
@@ -5828,6 +5932,75 @@
      "numTransactions",
      "numSlots",
      "samplePeriodSecs"
+    ]
+   },
+   "PriceNotification": {
+    "type": "object",
+    "properties": {
+     "solUsd": {
+      "type": "number"
+     },
+     "builtUnix": {
+      "type": "number"
+     },
+     "priced": {
+      "type": "number"
+     },
+     "stale": {
+      "type": "number"
+     },
+     "noroute": {
+      "type": "number"
+     },
+     "total": {
+      "type": "number"
+     },
+     "snapshot": {
+      "type": "boolean"
+     },
+     "rows": {
+      "type": "array",
+      "items": {
+       "type": "array",
+       "minItems": 4,
+       "items": [
+        {
+         "$ref": "#/components/schemas/Base58",
+         "title": "mint"
+        },
+        {
+         "type": [
+          "number",
+          "null"
+         ],
+         "title": "priceUsd"
+        },
+        {
+         "type": [
+          "number",
+          "null"
+         ],
+         "title": "tvlUsd"
+        },
+        {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/Base58"
+          },
+          {
+           "type": "null"
+          }
+         ],
+         "title": "quoteMint"
+        }
+       ],
+       "maxItems": 4
+      }
+     }
+    },
+    "required": [
+     "snapshot",
+     "rows"
     ]
    },
    "Prices": {

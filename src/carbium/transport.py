@@ -153,7 +153,6 @@ class _Core:
         timed_out: bool = False,
         min_context_slot: float | None = None,
         batch: bool = False,
-        rest: bool = False,
     ) -> tuple[str, Any]:
         """What one attempt leads to: ("done", result) or ("wait", milliseconds). Raises once the call has failed for good."""
         headers = {str(k).lower(): v for k, v in dict(headers or {}).items()}
@@ -166,8 +165,6 @@ class _Core:
             return "done", (body, headers)
         if status == 200 and not batch and isinstance(body, dict) and "result" in body and not body.get("error"):
             return "done", body["result"]
-        if status == 200 and rest and isinstance(body, dict) and not isinstance(body.get("error"), dict):
-            return "done", body  # a REST route answers the object itself, not a JSON-RPC envelope
 
         first = body[0] if isinstance(body, list) and body else body
         error = first.get("error") if isinstance(first, dict) and isinstance(first.get("error"), dict) else None
@@ -201,7 +198,7 @@ class _Core:
                 status,
                 error,
                 method=method,
-                kind="transport" if status == 0 else "route" if rest and status == 422 else None,
+                kind="transport" if status == 0 else None,
                 fallback=("the call timed out" if timed_out else str(exc)) if exc else text.strip()[:200],
                 retryable=flagged if flagged is not None else plan is not None,
                 retry_after_ms=hint,
@@ -276,11 +273,6 @@ class Transport(_Core):
         answers, headers = self._send(lambda: self._exchange(method="POST", url=self.endpoint, content=body), method=sends, batch=True)
         return self._batch_results(calls, ids, answers, headers)
 
-    def rest(self, path: str, params: dict[str, str], method: str) -> Any:
-        """One GET on a REST route of the services endpoint, under the same retry rules. The key stays in its header."""
-        url = self.endpoint.rstrip("/") + path
-        return self._send(lambda: self._exchange(method="GET", url=url, params=params), method=method, rest=True)
-
     def close(self) -> None:
         if self._owns_client:
             self._client.close()
@@ -320,10 +312,6 @@ class AsyncTransport(_Core):
         sends = "sendTransaction" if any(method == "sendTransaction" for method, _ in calls) else None
         answers, headers = await self._send(lambda: self._exchange(method="POST", url=self.endpoint, content=body), method=sends, batch=True)
         return self._batch_results(calls, ids, answers, headers)
-
-    async def rest(self, path: str, params: dict[str, str], method: str) -> Any:
-        url = self.endpoint.rstrip("/") + path
-        return await self._send(lambda: self._exchange(method="GET", url=url, params=params), method=method, rest=True)
 
     async def aclose(self) -> None:
         if self._owns_client:

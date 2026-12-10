@@ -413,3 +413,40 @@ def test_a_redirected_handshake_is_not_followed_so_the_key_goes_nowhere_else():
                 assert other.handshakes == [], "the redirect was followed and the key went to another address"
 
     run(main)
+
+
+def test_a_price_snapshot_written_with_its_acknowledgement_is_delivered_then_the_changed_rows():
+    sol, usdc = "So11111111111111111111111111111111111111112", "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"
+    snapshot = {"snapshot": True, "solUsd": 132.5, "builtUnix": 1796900000, "priced": 2, "stale": 0, "noroute": 0, "total": 2, "rows": [[sol, 132.5, 4100, usdc], [usdc, None, 900, sol]]}
+    left = {"snapshot": False, "rows": [[sol, None, None, None]]}
+
+    async def main():
+        async with FakeSocketServer(with_ack=("priceNotification", snapshot)) as f:
+            seen = []
+            socket = CarbiumSocket(KEY, url=f.url, _random=lambda: 0)
+            sub = socket.price_subscribe(seen.append, mints=[sol, usdc])
+            assert await sub.ready == 100
+            await until(lambda: seen, 3)
+            await f.notify(100, "priceNotification", left)
+            await until(lambda: len(seen) == 2, 3)
+            await socket.price_subscribe(lambda n: None).ready
+            await sub.unsubscribe()
+            await until(lambda: any(r["method"] == "priceUnsubscribe" for r in f.received), 3)
+            assert seen == [snapshot, left]
+            assert f.received == [{"method": "priceSubscribe", "params": [{"mints": [sol, usdc]}]}, {"method": "priceSubscribe"}, {"method": "priceUnsubscribe", "params": [100]}]
+            assert socket.size == 1
+            await socket.close()
+
+    run(main)
+
+
+def test_an_empty_mints_list_reaches_the_server_as_an_empty_list_not_as_the_whole_table():
+    async def main():
+        async with FakeSocketServer() as f:
+            socket = CarbiumSocket(KEY, url=f.url, _random=lambda: 0)
+            await socket.price_subscribe(lambda n: None, mints=[]).ready
+            await socket.price_subscribe(lambda n: None).ready
+            assert f.received == [{"method": "priceSubscribe", "params": [{"mints": []}]}, {"method": "priceSubscribe"}]
+            await socket.close()
+
+    run(main)

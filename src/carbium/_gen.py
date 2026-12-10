@@ -288,6 +288,16 @@ class PerformanceSample(TypedDict):
     numSlots: Number
     samplePeriodSecs: Number
 
+class PriceNotification(TypedDict):
+    solUsd: NotRequired[Number]
+    builtUnix: NotRequired[Number]
+    priced: NotRequired[Number]
+    stale: NotRequired[Number]
+    noroute: NotRequired[Number]
+    total: NotRequired[Number]
+    snapshot: bool
+    rows: list[list[Base58 | Number | None | Base58 | None]]
+
 class Prices(TypedDict):
     solUsd: Number
     builtUnix: Number
@@ -962,7 +972,7 @@ METHODS: dict[str, Method] = {
     "simulateTransaction": Method("rpc", "by-position", "any", False, "simulate_transaction"),
     "swap": Method("quote", "by-name", "never", False, "swap"),
 }
-SUBSCRIPTIONS: tuple[str, ...] = ("accountSubscribe", "blockSubscribe", "logsSubscribe", "programSubscribe", "rootSubscribe", "signatureSubscribe", "slotSubscribe", "slotsUpdatesSubscribe",)
+SUBSCRIPTIONS: tuple[str, ...] = ("accountSubscribe", "blockSubscribe", "logsSubscribe", "priceSubscribe", "programSubscribe", "rootSubscribe", "signatureSubscribe", "slotSubscribe", "slotsUpdatesSubscribe",)
 
 
 def _positional(*args: Any) -> list[Any]:

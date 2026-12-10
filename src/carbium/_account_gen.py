@@ -265,6 +265,7 @@ class BalanceBalanceView(TypedDict):
     granted: int
     used: int
     remaining: int
+    runway_secs: int | None
 
 class BalanceInvoiceView(TypedDict):
     period_start: str | None
@@ -288,7 +289,7 @@ class SignupPowInput(TypedDict):
 class SignupPinStartReq(TypedDict):
     email: str
     pow: SignupPowInput
-    terms_version: NotRequired[str]
+    terms_version: str
 
 class SignupPinStartResp(TypedDict):
     pin_token: str
@@ -334,6 +335,7 @@ class SignupPaymentView(TypedDict):
     reference: str
     payer: str | None
     months: int | None
+    credits: NotRequired[bool]
     mint: str | None
     paid_at: str
     document: bool
@@ -398,12 +400,15 @@ class BillingPlan(TypedDict):
 class BillingPlansResp(TypedDict):
     plans: list[BillingPlan]
     quote: list[ModulesPlanView]
+    credit_blocks: list[int]
 
 class BillingCheckoutReq(TypedDict):
     tier: NotRequired[str]
     module: NotRequired[str]
     plan: NotRequired[str]
     recurring: NotRequired[bool]
+    credits: NotRequired[str]
+    blocks: NotRequired[int]
 
 BillingTermPreview = TypedDict("BillingTermPreview", {"end": "str", "unused_days": "Number", "carried_days": "Number", "from": NotRequired["str"], "first_charge": NotRequired["int"]})
 
@@ -416,7 +421,8 @@ class BillingCheckoutResp(TypedDict):
     amount_minor: int
     currency: str
     recurring: bool
-    term: BillingTermPreview
+    term: NotRequired[BillingTermPreview]
+    credits: NotRequired[int]
 
 class BillingPortalResp(TypedDict):
     url: str
@@ -475,6 +481,8 @@ class CryptoIntentReq(TypedDict):
     months: NotRequired[int]
     mint: NotRequired[str]
     payer: NotRequired[str]
+    credits: NotRequired[str]
+    blocks: NotRequired[int]
 
 class CryptoRefused(TypedDict):
     signature: str
@@ -494,6 +502,8 @@ class CryptoIntentResp(TypedDict):
     tier: NotRequired[str]
     module: NotRequired[str]
     plan: NotRequired[str]
+    credits: NotRequired[str]
+    blocks: NotRequired[int]
     months: int
     amount_minor: int
     currency: str
@@ -568,6 +578,7 @@ OPERATIONS: dict[str, Operation] = {
     "account_crypto_intent": Operation("GET", "/v1/billing/crypto-intent/{id}", ('key', 'session')),
     "modules_enable_free": Operation("POST", "/v1/modules/{module}", ('key', 'session')),
     "modules_remove": Operation("DELETE", "/v1/modules/{module}", ('session',)),
+    "billing_crypto_intent": Operation("POST", "/v1/billing/crypto-intent", ('key', 'session')),
     "self": Operation("GET", "/v1/api-key", ('key',)),
     "activity": Operation("GET", "/v1/account/api-keys/{id}/activity", ('key', 'session')),
     "create_account_api_key": Operation("POST", "/v1/account/api-keys", ('session',)),
@@ -583,7 +594,6 @@ OPERATIONS: dict[str, Operation] = {
     "wallet_link": Operation("POST", "/v1/account/link-wallet", ('session',)),
     "reveal_key_secret": Operation("POST", "/v1/keys/{id}/secret", ('session',)),
     "billing_checkout": Operation("POST", "/v1/billing/checkout", ('session',)),
-    "billing_crypto_intent": Operation("POST", "/v1/billing/crypto-intent", ('session',)),
     "billing_portal": Operation("POST", "/v1/billing/portal", ('session',)),
     "billing_cancel_renewal": Operation("POST", "/v1/billing/renewal", ('session',)),
     "billing_resume_renewal": Operation("DELETE", "/v1/billing/renewal", ('session',)),
@@ -717,7 +727,7 @@ class AccountMethods:
         return self._request("account_delete", "/v1/account", body=body)
 
     def account_balance(self) -> BalanceBalanceView:
-        """GET /v1/balance: {granted, used, remaining}, in credits. Request: none."""
+        """GET /v1/balance: {granted, used, remaining, runway_secs}, in credits; runway_secs is how long the remaining credits last at the last 24 hours' use, in seconds, null with no use in 24 hours or when the use could not be read. Request: none."""
         return self._request("account_balance", "/v1/balance")
 
     def account_invoices(self) -> list[BalanceInvoiceView]:
@@ -725,7 +735,7 @@ class AccountMethods:
         return self._request("account_invoices", "/v1/invoices")
 
     def account_payments(self) -> list[SignupPaymentView]:
-        """GET /v1/payments: your payments, newest first, 1,000 at most: id, amount_minor, currency, status, method, tier or module and plan, months, credits_granted, reference, paid_at. Request: none."""
+        """GET /v1/payments: your payments, newest first, 1,000 at most: id, amount_minor, currency, status, method, tier or module and plan, months, credits (true for a credits block, which has no months), credits_granted, reference, paid_at. Request: none."""
         return self._request("account_payments", "/v1/payments")
 
     def account_modules(self) -> list[ModulesModuleView]:
@@ -743,6 +753,10 @@ class AccountMethods:
     def modules_remove(self, module: str) -> ModulesModuleView:
         """DELETE /v1/modules/{module}: the module as the account now holds it, removed. Request: none."""
         return self._request("modules_remove", f"/v1/modules/{_text(module)}")
+
+    def billing_crypto_intent(self, body: CryptoIntentReq | None = None) -> CryptoIntentResp:
+        """POST /v1/billing/crypto-intent: one on-chain payment to make: recipient, amount, reference, expiry, and a ready transaction (tx) when payer is given. From a key any other body is 403 "an account API key buys credits only: plans and modules are bought in the dashboard", and over 10 of these in 10 minutes 429 "too many payment intents". Request: {credits, blocks, mint, payer}: credits is your running paid plan's name, blocks 1, 2 or 5 (1 when left out), mint the USDC or USDT mint (USDC when left out), payer the wallet that will sign. A key sends only these; a session can also send {tier} or {module, plan} with months, to buy a plan."""
+        return self._request("billing_crypto_intent", "/v1/billing/crypto-intent", body={} if body is None else body)
 
     def self(self) -> AccountKeysKeyView:
         """GET /v1/api-key: the calling key's own record. Request: none."""
@@ -801,12 +815,8 @@ class AccountMethods:
         return self._request("reveal_key_secret", f"/v1/keys/{_int(id)}/secret")
 
     def billing_checkout(self, body: BillingCheckoutReq | None = None) -> BillingCheckoutResp:
-        """POST /v1/billing/checkout: {url, session_id, amount_minor, currency, recurring, term}: the card checkout page to open. Request: {tier} for a plan, or {module, plan} for a module plan; recurring for a card subscription."""
+        """POST /v1/billing/checkout: {url, session_id, amount_minor, currency, recurring, term or credits}: the card checkout page to open. Request: {tier} for a plan, {module, plan} for a module plan, or {credits: tier, blocks} for credits on your running plan (1, 2 or 5 times its monthly credits at as many times its price, the plan and its term unchanged); recurring for a card subscription."""
         return self._request("billing_checkout", "/v1/billing/checkout", body={} if body is None else body)
-
-    def billing_crypto_intent(self, body: CryptoIntentReq | None = None) -> CryptoIntentResp:
-        """POST /v1/billing/crypto-intent: one on-chain payment to make: recipient, amount, reference, expiry, and a ready transaction when payer is given. Request: {tier} or {module, plan}; months, mint (USDC or USDT) and the paying wallet as payer."""
-        return self._request("billing_crypto_intent", "/v1/billing/crypto-intent", body={} if body is None else body)
 
     def billing_portal(self, *, module: str | None = None) -> BillingPortalResp:
         """POST /v1/billing/portal: {url}: the card provider's page for the subscription. Request: none; ?module=."""
@@ -940,7 +950,7 @@ class AsyncAccountMethods:
         return await self._request("account_delete", "/v1/account", body=body)
 
     async def account_balance(self) -> BalanceBalanceView:
-        """GET /v1/balance: {granted, used, remaining}, in credits. Request: none."""
+        """GET /v1/balance: {granted, used, remaining, runway_secs}, in credits; runway_secs is how long the remaining credits last at the last 24 hours' use, in seconds, null with no use in 24 hours or when the use could not be read. Request: none."""
         return await self._request("account_balance", "/v1/balance")
 
     async def account_invoices(self) -> list[BalanceInvoiceView]:
@@ -948,7 +958,7 @@ class AsyncAccountMethods:
         return await self._request("account_invoices", "/v1/invoices")
 
     async def account_payments(self) -> list[SignupPaymentView]:
-        """GET /v1/payments: your payments, newest first, 1,000 at most: id, amount_minor, currency, status, method, tier or module and plan, months, credits_granted, reference, paid_at. Request: none."""
+        """GET /v1/payments: your payments, newest first, 1,000 at most: id, amount_minor, currency, status, method, tier or module and plan, months, credits (true for a credits block, which has no months), credits_granted, reference, paid_at. Request: none."""
         return await self._request("account_payments", "/v1/payments")
 
     async def account_modules(self) -> list[ModulesModuleView]:
@@ -966,6 +976,10 @@ class AsyncAccountMethods:
     async def modules_remove(self, module: str) -> ModulesModuleView:
         """DELETE /v1/modules/{module}: the module as the account now holds it, removed. Request: none."""
         return await self._request("modules_remove", f"/v1/modules/{_text(module)}")
+
+    async def billing_crypto_intent(self, body: CryptoIntentReq | None = None) -> CryptoIntentResp:
+        """POST /v1/billing/crypto-intent: one on-chain payment to make: recipient, amount, reference, expiry, and a ready transaction (tx) when payer is given. From a key any other body is 403 "an account API key buys credits only: plans and modules are bought in the dashboard", and over 10 of these in 10 minutes 429 "too many payment intents". Request: {credits, blocks, mint, payer}: credits is your running paid plan's name, blocks 1, 2 or 5 (1 when left out), mint the USDC or USDT mint (USDC when left out), payer the wallet that will sign. A key sends only these; a session can also send {tier} or {module, plan} with months, to buy a plan."""
+        return await self._request("billing_crypto_intent", "/v1/billing/crypto-intent", body={} if body is None else body)
 
     async def self(self) -> AccountKeysKeyView:
         """GET /v1/api-key: the calling key's own record. Request: none."""
@@ -1024,12 +1038,8 @@ class AsyncAccountMethods:
         return await self._request("reveal_key_secret", f"/v1/keys/{_int(id)}/secret")
 
     async def billing_checkout(self, body: BillingCheckoutReq | None = None) -> BillingCheckoutResp:
-        """POST /v1/billing/checkout: {url, session_id, amount_minor, currency, recurring, term}: the card checkout page to open. Request: {tier} for a plan, or {module, plan} for a module plan; recurring for a card subscription."""
+        """POST /v1/billing/checkout: {url, session_id, amount_minor, currency, recurring, term or credits}: the card checkout page to open. Request: {tier} for a plan, {module, plan} for a module plan, or {credits: tier, blocks} for credits on your running plan (1, 2 or 5 times its monthly credits at as many times its price, the plan and its term unchanged); recurring for a card subscription."""
         return await self._request("billing_checkout", "/v1/billing/checkout", body={} if body is None else body)
-
-    async def billing_crypto_intent(self, body: CryptoIntentReq | None = None) -> CryptoIntentResp:
-        """POST /v1/billing/crypto-intent: one on-chain payment to make: recipient, amount, reference, expiry, and a ready transaction when payer is given. Request: {tier} or {module, plan}; months, mint (USDC or USDT) and the paying wallet as payer."""
-        return await self._request("billing_crypto_intent", "/v1/billing/crypto-intent", body={} if body is None else body)
 
     async def billing_portal(self, *, module: str | None = None) -> BillingPortalResp:
         """POST /v1/billing/portal: {url}: the card provider's page for the subscription. Request: none; ?module=."""

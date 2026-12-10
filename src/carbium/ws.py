@@ -13,7 +13,7 @@ from typing import Any, Callable, Coroutine
 from websockets.asyncio.client import ClientConnection, connect
 from websockets.exceptions import ConnectionClosed, InvalidHandshake, InvalidStatus, InvalidURI
 
-from ._gen import SUBSCRIPTIONS
+from ._gen import SUBSCRIPTIONS, PriceNotification
 from ._http import checked
 from .errors import CarbiumError, Secret, redact
 from .retry import server_hint_ms
@@ -162,6 +162,14 @@ class CarbiumSocket:
 
     def slots_updates_subscribe(self, on_notification: Callback) -> Subscription:
         return self.subscribe("slotsUpdatesSubscribe", [], on_notification)
+
+    def price_subscribe(self, on_notification: Callable[[PriceNotification], None], mints: list[str] | None = None) -> Subscription:
+        """The prices table as it changes, for the 1 to 1,000 mints named or, with mints None, all of it (an empty list is
+        sent as it is and refused, -32602): first the table with its header (snapshot True), then the changed rows only; a
+        row [mint, None, None, None] left the table. About once a minute a notification carries the header again, and after
+        a reconnect the stream starts again with a snapshot that replaces your table. Needs the quote module, a quote plan
+        with price streams and a key with the QUOTE scope (-32001 otherwise); quote stays the price to trade on."""
+        return self.subscribe("priceSubscribe", [] if mints is None else [{"mints": mints}], on_notification)
 
     def block_subscribe(self, filter: str | dict[str, Any], on_notification: Callback, config: dict[str, Any] | None = None) -> Subscription:
         """maxSupportedTransactionVersion defaults to 1: without it a block holding a v1 transaction arrives as None."""

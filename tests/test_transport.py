@@ -242,57 +242,6 @@ def test_the_async_client_follows_the_same_rules(planted):
 
 
 SOL, USDC, SYSTEM = "So11111111111111111111111111111111111111112", "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", "11111111111111111111111111111111"
-QUOTE = {"srcAmountIn": "100000000", "destAmountOut": "14250000", "destAmountOutMin": "14178750", "swapMode": "ExactIn", "slippage": "50",
-         "routePlan": [{"swapInfo": {"ammKey": "a", "label": "l", "inputMint": SOL, "outputMint": USDC, "inAmount": "100000000", "outAmount": "14250000",
-                                     "feeAmount": "0", "feeMint": SOL}, "percent": "100", "bps": "10000"}], "requestId": "q-1", "aNewField": "kept"}
-
-
-def test_the_rest_quote_sends_its_four_values_in_the_query_and_the_key_in_a_header(planted):
-    planted.answer(200, QUOTE, times=2)
-    c = client(planted)
-    assert c.cq1_quote(SOL, USDC, 100000000, 50) == QUOTE
-    c.cq1_quote(SOL, USDC, "12345678901234567890", 0)
-    first, second = planted.requests
-    assert first["method"] == "GET" and first["path"] == f"/cq1/quote?src_mint={SOL}&dst_mint={USDC}&amount_in=100000000&slippage_bps=50"
-    assert second["path"].endswith("&amount_in=12345678901234567890&slippage_bps=0")
-    assert first["headers"]["x-api-key"] == KEY and KEY not in first["path"] and first["text"] == ""
-
-
-def test_a_rest_quote_parameter_fault_is_plain_text_and_a_request_error(planted):
-    text = "Failed to deserialize query string: missing field `dst_mint`"
-    planted.answer(400, raw=text, content_type="text/plain").answer(400, raw=f"bad key {KEY}Leaked", content_type="text/plain")
-    e = failure(lambda: client(planted).cq1_quote(SOL, "", 1, 50))
-    assert (e.kind, e.http_status, e.code, e.method, e.message) == ("request", 400, None, "cq1_quote", f"{text} (x-request-id: rid-1)")
-    leaked = failure(lambda: client(planted).cq1_quote(SOL, USDC, 1, 50))
-    assert KEY not in str(leaked) and "c_serv_…" in str(leaked)
-    assert len(planted.requests) == 2
-
-
-def test_a_rest_quote_429_is_retried_as_the_quote_is_and_a_key_refusal_is_not(planted):
-    planted.answer(429, err(-32005, "rate limit exceeded", "RATE_LIMITED"), {"retry-after-ms": "300"}).answer(200, QUOTE)
-    planted.answer(401, err(-32001, "unknown api key", "UNKNOWN_KEY"))
-    c = client(planted)
-    assert c.cq1_quote(SOL, USDC, 5, 50) == QUOTE
-    assert len(planted.requests) == 2 and 300 <= planted.gaps_ms[0] < 900
-    e = failure(lambda: c.cq1_quote(SOL, USDC, 5, 50))
-    assert (e.kind, e.http_status, e.code, e.reason, len(planted.requests)) == ("auth", 401, -32001, "UNKNOWN_KEY", 3)
-
-
-def test_a_rest_quote_amount_or_slippage_of_the_wrong_kind_is_refused_before_it_is_sent(planted):
-    c = client(planted)
-    for amount, slippage in ((1.5, 50), ("1e3", 50), (-1, 50), (True, 50), (5, "50"), (5, 0.5)):
-        assert failure(lambda: c.cq1_quote(SOL, USDC, amount, slippage)).kind == "request"
-    assert planted.requests == []
-
-
-def test_the_async_client_has_the_rest_quote(planted):
-    planted.answer(200, QUOTE)
-
-    async def run():
-        async with AsyncCarbium(KEY, endpoint=planted.url + "/", _jitter=lambda: 0) as c:
-            return await c.cq1_quote(SOL, USDC, 7, 50)
-
-    assert asyncio.run(run()) == QUOTE and planted.routes == [f"GET /cq1/quote?src_mint={SOL}&dst_mint={USDC}&amount_in=7&slippage_bps=50"]
 
 
 ACCT = "c_acct_" + "Test1234Acct"
@@ -433,18 +382,26 @@ def test_a_retry_after_date_sets_the_wait(planted):
     assert 1900 <= planted.gaps_ms[0] < 3600, planted.gaps_ms
 
 
-def test_a_rest_quote_422_is_a_route_error_and_neither_refusal_is_retried(planted):
-    planted.answer(422, raw="no route between these mints", content_type="text/plain").answer(400, raw="Failed to deserialize query string", content_type="text/plain")
-    c = client(planted)
-    route = failure(lambda: c.cq1_quote(SOL, USDC, 1, 50))
-    request = failure(lambda: c.cq1_quote(SOL, USDC, 1, 50))
-    assert (route.kind, route.http_status, request.kind, len(planted.requests)) == ("route", 422, "request", 2)
-
-
 def test_a_quote_with_no_route_under_the_account_cap_is_a_route_error_sent_once(planted):
     planted.answer(200, err(-32055, "no route fits the account cap", why="accounts_over_cap"), times=4)
     e = failure(lambda: client(planted).quote(src_mint=SOL, dst_mint=USDC, amount_in=1, slippage_bps=50, swapTag=1))
     assert (e.kind, e.code, e.http_status, e.retryable, len(planted.requests)) == ("route", -32055, 200, False, 1)
+
+
+def test_a_plain_text_400_from_the_door_is_a_request_error_with_its_text_and_an_echoed_key_cut(planted):
+    text = "Failed to parse the request body"
+    planted.answer(400, raw=text, content_type="text/plain").answer(400, raw=f"bad key {KEY}Leaked", content_type="text/plain")
+    e = failure(lambda: client(planted).get_slot())
+    assert (e.kind, e.http_status, e.code, e.method, e.message) == ("request", 400, None, "getSlot", f"{text} (x-request-id: rid-1)")
+    leaked = failure(lambda: client(planted).get_slot())
+    assert KEY not in str(leaked) and "c_serv_…" in str(leaked)
+    assert len(planted.requests) == 2
+
+
+def test_a_quote_with_no_route_is_a_route_error_sent_once_with_its_why_as_served(planted):
+    planted.answer(200, err(-32051, "no route", reason="no_route", why="curve_room_exceeded"), times=4)
+    e = failure(lambda: client(planted).quote(src_mint=SOL, dst_mint=USDC, amount_in=1, slippage_bps=50))
+    assert (e.kind, e.code, e.http_status, e.retryable, e.data["why"], len(planted.requests)) == ("route", -32051, 200, False, "curve_room_exceeded", 1)
 
 
 def test_a_quote_sends_the_account_cap_and_the_integrator_fee_under_their_long_names_and_leaves_unset_ones_out(planted):

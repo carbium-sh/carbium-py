@@ -223,7 +223,7 @@ def test_every_served_subscription_has_a_typed_call_and_nothing_else_does():
     root = lambda self, on_notification: self.subscribe("slotSubscribe", [], on_notification)
     assert each(type("Crossed", (CarbiumSocket,), {"root_subscribe": root})) == ["served but no call sends it: rootSubscribe", "slotSubscribe is sent by 2 calls"]
     names = asyncio.run(socket_names(CarbiumSocket))
-    assert route_problems(names, SERVED["ws"]) == [] and len(names) == len(SERVED["ws"]) == 8
+    assert route_problems(names, SERVED["ws"]) == [] and len(names) == len(SERVED["ws"]) == 9
 
 
 def rest_problems(planted, client_type) -> list[str]:
@@ -234,11 +234,10 @@ def rest_problems(planted, client_type) -> list[str]:
     return route_problems(routes, SERVED["rest"])
 
 
-def test_every_served_rest_route_has_a_typed_call_and_nothing_else_does(planted):
-    assert rest_problems(planted, type("Less", (Carbium,), {"cq1_quote": None})) == ["served but no call sends it: GET /cq1/quote"]
-    route = lambda self: self._transport.rest("/cq1/route", {}, "cq1_route")
-    assert rest_problems(planted, type("More", (Carbium,), {"cq1_route": route})) == ["cq1_route sends GET /cq1/route, which is not served"]
-    assert rest_problems(planted, Carbium) == [] and rest_problems(planted, AsyncCarbium) == [] and len(SERVED["rest"]) == 1
+def test_no_call_sends_a_rest_route_since_the_services_serve_none(planted):
+    get = lambda self: self._transport._client.get(self._transport.endpoint.rstrip("/") + "/cq1/quote")
+    assert rest_problems(planted, type("More", (Carbium,), {"cq1_quote": get})) == ["cq1_quote sends GET /cq1/quote, which is not served"]
+    assert rest_problems(planted, Carbium) == [] and rest_problems(planted, AsyncCarbium) == [] and SERVED["rest"] == []
 
 
 def test_every_typed_call_and_every_typeddict_resolves_its_hints():

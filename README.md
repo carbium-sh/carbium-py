@@ -98,7 +98,9 @@ the minimum and nothing else of yours falls. The TypeScript SDK's `swapRefusals`
 checks and are the reference for the byte layout:
 https://github.com/carbium-sh/carbium-js/blob/main/packages/sdk/src/swap-check.ts
 
-`GET /cq1/quote` is the old quote path, kept for callers already on it (`cq1_quote`); new code uses `quote`.
+Quote with `quote`. The old REST path `GET /cq1/quote` is no longer offered, and with it went `cq1_quote` (sync and
+async) and the `Cq1Quote`, `Cq1RouteStep` and `Cq1SwapInfo` types; to move off it, see "Moving off `GET /cq1/quote`" in
+https://carbium.sh/skill.md.
 
 ## Errors and retries
 
@@ -147,8 +149,12 @@ async def main() -> None:
 asyncio.run(main())
 ```
 
-All eight served subscriptions have a call (`account_subscribe`, `program_subscribe`, `logs_subscribe`,
-`signature_subscribe`, `slot_subscribe`, `root_subscribe`, `slots_updates_subscribe`, `block_subscribe`). The key
+All nine served subscriptions have a call (`account_subscribe`, `program_subscribe`, `logs_subscribe`,
+`signature_subscribe`, `slot_subscribe`, `root_subscribe`, `slots_updates_subscribe`, `block_subscribe`,
+`price_subscribe`). `price_subscribe` pushes the prices table as it changes (it needs the quote module, a quote plan
+with price streams and a key with the QUOTE scope, -32001 otherwise): first the table, or the 1 to 1,000 mints you name
+(`mints=None` for all of it), with its header, then the changed rows only; about once a minute a notification carries the
+header again, and after a reconnect the stream starts again with a snapshot that replaces your table. The key
 travels in the `x-api-key` header, never in the address. The client follows the server's close codes: it reconnects
 and binds every live subscription again after 1013, 1012, 1001 and network drops, reconnects once after 1008
 `credits_exhausted`, and stops with `on_fatal` on a key refusal (close 1008 `key_…`, or a handshake refused with 401

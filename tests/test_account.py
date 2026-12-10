@@ -49,6 +49,18 @@ def test_an_account_key_goes_as_a_bearer_and_an_error_carries_the_services_code(
     assert planted.requests[2]["json"] == {"name": "x"} and planted.requests[2]["headers"]["content-type"] == "application/json"
 
 
+def test_the_balance_answers_runway_secs_in_seconds_or_none(planted):
+    from typing import get_type_hints
+
+    from carbium._account_gen import BalanceBalanceView
+
+    planted.answer(200, {"granted": 1000000, "used": 2500, "remaining": 997500, "runway_secs": 34473600})
+    planted.answer(200, {"granted": 0, "used": 0, "remaining": 0, "runway_secs": None})
+    a = key_client(planted)
+    assert [a.account_balance()["runway_secs"], a.account_balance()["runway_secs"]] == [34473600, None]
+    assert "runway_secs" in BalanceBalanceView.__required_keys__ and get_type_hints(BalanceBalanceView)["runway_secs"] == int | None
+
+
 def test_the_plain_text_refusals_are_read_as_the_message(planted):
     for status in (422, 400):
         planted.answer(status, raw=f"Json deserialize error: missing field `name` ({status})", content_type="text/plain")
