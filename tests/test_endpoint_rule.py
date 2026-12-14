@@ -66,6 +66,48 @@ def test_a_cleartext_endpoint_on_a_host_that_is_not_loopback_is_refused_before_a
     assert "use https or wss" in message and "loopback host" in message
 
 
+# A key or token in a URL, one shape a row: the same 24 rows run in every Carbium SDK. {s} is the scheme (https, or wss
+# for the socket), {S} and {M} its upper and mixed case; V is a key-like value with no label.
+V = "Opaque0Value1"
+SHAPES = [
+    f"{{s}}://{{h}}/?api-key={V}", f"{{s}}://{{h}}/?API-KEY={V}", f"{{s}}://{{h}}/?apiKey={V}", f"{{s}}://{{h}}/?a=1&Api_Key={V}",
+    f"{{s}}://{{h}}/?token={V}", f"{{s}}://{{h}}/?x={KEY}", f"{{s}}://{{h}}/{KEY}", f"{{s}}://{{h}}/v1/{KEY}", f"{{s}}://{{h}}/a/b/{KEY}/c",
+    f"{{s}}://{{h}}/v1/{KEY.upper()}", f"{{S}}://{{h}}/v1/{KEY}", f"{{M}}://{{h}}/?api-key={V}", f"{{s}}://{KEY}@{{h}}/",
+    f"{{s}}://u:{KEY}@{{h}}/", f"{{s}}://{{h}}/#{KEY}", f"{{s}}://{{h}}/#api-key={V}", f"{{s}}://{{h}}/?api%2Dkey={V}",
+    f"{{s}}://{{h}}/?x={KEY.replace('_', '%5F')}", f"{{s}}://{{h}}/v1/{KEY.replace('_', '%255F')}", f"{{s}}://{{h}}/v1/{ACCT}",
+    f"{{s}}://{{h}}/?s=whsec_{V}", f"{{s}}://{{h}}/v1/{KEY.replace('_s', '_' + chr(9) + 's')}", f"{{s}}://{{h}}/?api-ke" + chr(10) + f"y={V}",
+    f"{{s}}://{{h}}/v1/api-key.{V}",
+]
+
+
+def shape(template: str, scheme: str, host: str = "example.test") -> str:
+    return template.replace("{s}", scheme).replace("{S}", scheme.upper()).replace("{M}", scheme.capitalize()).replace("{h}", host)
+
+
+def test_a_key_or_token_in_a_url_is_refused_in_every_spelling_and_position_before_any_connection(no_network):
+    for template in SHAPES:
+        url = shape(template, "https")
+        makers = {name: (lambda b=build: b(url)) for name, build in BUILDERS.items()}
+        makers["CarbiumSocket wss"] = lambda: CarbiumSocket(KEY, url=shape(template, "wss"))
+        makers["CarbiumStream"] = lambda: asyncio.run(CarbiumStream.connect(KEY, endpoint=url))
+        for name, make in makers.items():
+            with pytest.raises(CarbiumError) as caught:
+                make()
+            message = caught.value.message
+            assert caught.value.kind == "request" and "must not carry a key or a token" in message, (name, url, message)
+            assert not any(part in message for part in ("example", V, "Rule1234")), (name, url, message)
+
+
+def test_every_served_endpoint_and_local_address_still_passes_and_the_socket_maps_https_in_any_case(no_network):
+    for url in ("https://services.carbium.sh", "https://carbium.sh", "https://dex.carbium.io/api/dca", "https://tokens.carbium.io",
+                "HTTPS://services.carbium.sh", "https://example.test/v1/tokens?cluster=mainnet-beta", "http://127.0.0.1:8899", "http://localhost:8899"):
+        for build in BUILDERS.values():
+            build(url)
+    assert CarbiumSocket(KEY, url="HTTPS://services.carbium.sh").url == "wss://services.carbium.sh"
+    assert CarbiumSocket(KEY, url="Http://127.0.0.1:8900/").url == "ws://127.0.0.1:8900"
+    assert CarbiumSocket(KEY, url="Wss://services.carbium.sh").url == "Wss://services.carbium.sh"
+
+
 def test_a_loopback_cleartext_endpoint_is_accepted_and_answers(planted):
     port = planted.url.rsplit(":", 1)[1]
     for name, build in BUILDERS.items():

@@ -27,8 +27,6 @@ class _AccountCore:
             raise CarbiumError("auth", "api_key must be an account API key (c_acct_…) from the dashboard; a service key (c_serv_) is for services.carbium.sh")
         if session_token and (redact(session_token) != session_token or not _http.HEADER_SAFE.fullmatch(session_token)):
             raise CarbiumError("auth", "session_token must be the token a sign-in answered: printable, with no spaces, not an API key or a secret")
-        if redact(base_url) != base_url:
-            raise CarbiumError("request", "base_url must not carry a key or a token: pass it as api_key or session_token")
         self.base_url = _http.checked_url(base_url, "base_url").rstrip("/")
         self.timeout = timeout
         self._held = "key" if api_key else "session" if session_token else "none"

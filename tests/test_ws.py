@@ -44,6 +44,42 @@ def test_the_key_goes_in_a_header_and_notifications_are_routed_by_server_id():
     run(main)
 
 
+def test_close_1013_credits_pending_four_times_in_a_row_backs_off_after_the_third():
+    """skill.md: reconnect after about 1 s, back off after 3 failed reconnects (it reconnected every second forever),
+    though each connection delivered a notification first: the server sends this close after bytes it delivered."""
+    async def main():
+        async with FakeSocketServer(with_ack=("slotNotification", {"slot": 1, "parent": 0, "root": 0})) as f:
+            opens = []
+            socket = CarbiumSocket(KEY, url=f.url, _random=lambda: 0, on_state=lambda s, _: opens.append(time.monotonic()) if s == "open" else None)
+            await socket.slot_subscribe(lambda n: None).ready
+            for n in (2, 3, 4, 5):
+                await until(lambda: f.connections == n - 1 and len(f.received) == n - 1)
+                await f.close_all(1013, "credits_pending")
+                await until(lambda: len(opens) == n, 12)
+            await socket.close()
+        return [b - a for a, b in zip(opens, opens[1:])]
+
+    gaps = run(main)
+    assert all(1.0 <= g < 1.9 for g in gaps[:3]) and gaps[3] >= 2.0, gaps
+
+
+def test_a_full_set_of_price_streams_is_final_and_a_busy_price_upstream_is_resent():
+    """skill.md: -32005 "holds all the price streams" means close one first; "upstream is unavailable, retry" means resend."""
+    async def main(message):
+        async with FakeSocketServer(refuse_binds=1, bind_error={"code": -32005, "message": message, "data": {"retryAfterMs": 100}}) as f:
+            socket = CarbiumSocket(KEY, url=f.url, _random=lambda: 0)
+            try:
+                await socket.price_subscribe(lambda n: None).ready
+                outcome = "bound"
+            except CarbiumError as e:
+                outcome = (e.code, e.retryable)
+            await socket.close()
+        return outcome, len(f.subscribes)
+
+    assert run(lambda: main("this account holds all the price streams its quote plan includes; close one first")) == ((-32005, False), 1)
+    assert run(lambda: main("price stream upstream is unavailable, retry")) == ("bound", 2)
+
+
 def test_close_1013_credits_pending_binds_again_after_a_second_and_tells_the_caller_to_reseed():
     async def main():
         async with FakeSocketServer() as f:
@@ -252,10 +288,9 @@ def test_1013_slow_consumer_waits_at_least_a_second_and_backs_off_on_each_close_
     run(main)
 
 
-def test_a_key_in_the_url_an_account_key_or_an_unserved_name_is_refused_first():
+def test_an_account_key_or_an_unserved_name_is_refused_first():
     for make in (lambda: CarbiumSocket("c_acct_" + "Abc123"), lambda: CarbiumSocket("not a key")):
         assert pytest.raises(CarbiumError, make).value.kind == "auth"
-    assert pytest.raises(CarbiumError, lambda: CarbiumSocket(url="wss://services.carbium.sh/?api-key=" + KEY)).value.kind == "request"
 
     async def main():
         with pytest.raises(CarbiumError) as caught:

@@ -97,12 +97,13 @@ class FakeSocketServer:
     handshakes, and can refuse handshakes, close every socket with a code, or send a notification."""
 
     def __init__(self, refuse: tuple[int, dict] | None = None, refuse_first: int | None = None, ack_delay: float = 0, refuse_numbers: set[int] | None = None,
-                 with_ack: tuple[str, object] | None = None, with_ack_on: set[int] | None = None, refuse_binds: int = 0) -> None:
+                 with_ack: tuple[str, object] | None = None, with_ack_on: set[int] | None = None, refuse_binds: int = 0, bind_error: dict | None = None) -> None:
         """with_ack: a (method, result) notification written in the same write as each subscribe's acknowledgement, on
         the connections numbered in with_ack_on (all when None)."""
         self.refuse, self.refuse_first, self.ack_delay, self.refuse_numbers = refuse, refuse_first, ack_delay, refuse_numbers
         self.with_ack, self.with_ack_on = with_ack, with_ack_on
-        self.refuse_binds, self.refused = refuse_binds, 0  # the first refuse_binds subscribes get -32005 with an 800 ms hint
+        self.refuse_binds, self.refused = refuse_binds, 0  # the first refuse_binds subscribes get bind_error, else -32005 with an 800 ms hint
+        self.bind_error = bind_error or {"code": -32005, "message": "rate limit exceeded", "data": {"reason": "RATE_LIMITED", "retryAfterMs": 800}}
         self.subscribes: list[tuple[int, str]] = []  # each subscribe frame with the number of the connection it came on
         self.received: list[dict] = []
         self.handshakes: list = []
@@ -161,7 +162,7 @@ class FakeSocketServer:
                 if msg["method"].endswith("Subscribe") and self.refused < self.refuse_binds:
                     self.subscribes.append((number, msg["method"]))
                     self.refused += 1
-                    await reply({"jsonrpc": "2.0", "id": msg["id"], "error": {"code": -32005, "message": "rate limit exceeded", "data": {"reason": "RATE_LIMITED", "retryAfterMs": 800}}}, 0)
+                    await reply({"jsonrpc": "2.0", "id": msg["id"], "error": self.bind_error}, 0)
                 elif msg["method"].endswith("Subscribe"):
                     self.subscribes.append((number, msg["method"]))
                     self.next_id += 1

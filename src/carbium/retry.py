@@ -20,6 +20,10 @@ STANDARD = Plan(250, 4000, 4)
 _INTERNAL = re.compile(r"^(Internal error|das upstream refused the request|upstream internal error)$")
 
 
+# -32005 refusing a price stream because the account holds all its plan includes: waiting cannot free one (skill.md).
+FULL_PRICE_STREAMS = "holds all the price streams"
+
+
 def decide_retry(
     *,
     method: str | None,
@@ -28,15 +32,14 @@ def decide_retry(
     message: str = "",
     reason: str | None = None,
     retryable: bool | None = None,
-    timed_out: bool = False,
     data: Any = None,
     min_context_slot: float | None = None,
 ) -> Plan | None:
     """The plan for a failed attempt, or None when it must not be sent again. Rules are tried in order."""
     if method == "sendTransaction":
         return None
-    if status == 0:
-        return Plan(STANDARD.base_ms, STANDARD.cap_ms, 2) if timed_out else STANDARD
+    if status == 0:  # a network error or a timeout, with no answer: 4 attempts (skill.md)
+        return STANDARD
     if retryable is False:
         return None
     if status == 429:
@@ -48,8 +51,10 @@ def decide_retry(
     if status == 503:
         if message.startswith("upstream RPC unavailable"):
             return Plan(2000, 8000, 4)
-        if "compat verbs not initialised" in message:
+        if message == "compat verbs not initialised":
             return Plan(STANDARD.base_ms, STANDARD.cap_ms, 3)
+        if message.startswith("quote upstream not configured"):
+            return None  # no quote service behind this endpoint: stop (skill.md)
         return STANDARD
     if status == 504:
         return None if message.startswith("upstream_slow") else Plan(STANDARD.base_ms, STANDARD.cap_ms, 2)
@@ -66,6 +71,8 @@ def decide_retry(
         return Plan(1000, 2000, 4)
     if code == -32014:
         return Plan(1000, 1000, 4)
+    if code == -32005 and FULL_PRICE_STREAMS in message:
+        return None  # close one first
     if code in (-32005, -32021, -32024, -32026):
         return STANDARD
     if code == -32011 and message == "das upstream timed out":

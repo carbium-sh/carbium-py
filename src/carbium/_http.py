@@ -58,6 +58,10 @@ class Exchange(NamedTuple):
 
 
 _UNSAFE = re.compile(r"[^\x21-\x7e]|\\")  # a space, a control or non-ASCII character, or a backslash
+# A key label anywhere (host, user, path at any depth, query, fragment), the subprotocol form api-key.<key>, or a
+# parameter whose name is or ends in api-key, api_key, apiKey or token, in any case.
+_KEY_IN_URL = re.compile(r"c_serv_|c_acct_|whsec_|api-key\.|(api[-_]?key|token)=", re.IGNORECASE)
+_PERCENT = re.compile(r"%([0-9A-Fa-f]{2})")
 _LOOPBACK_V4 = ipaddress.ip_network("127.0.0.0/8")
 
 
@@ -75,10 +79,22 @@ def _loopback(host: str) -> bool:
     return address.scope_id is None and int(address) == 1
 
 
+def _decoded(text: str) -> str:
+    """The text without tabs and line breaks (a URL parser drops them), percent-decoded until it no longer changes, so a
+    split or encoded label or name reads as itself."""
+    text = re.sub(r"[\t\n\r]", "", text)
+    while (once := _PERCENT.sub(lambda m: chr(int(m[1], 16)), text)) != text:
+        text = once
+    return text
+
+
 def checked(url: str, what: str, schemes: tuple[str, str] = ("https", "http")) -> httpx.URL:
-    """The address parsed, as the connection will read it. It is refused now, without quoting it, unless it is a
-    schemes[0] address (https or wss), or a schemes[1] address (http or ws) for a loopback host, with a host name and no
-    user or password."""
+    """The address parsed, as the connection will read it. It is refused now, without quoting it, if it carries a key or
+    a token in any spelling or position (see _KEY_IN_URL; also percent-encoded or split by a tab or line break), and
+    unless it is a schemes[0] address (https or wss), or a schemes[1] address (http or ws) for a loopback host, with a
+    host name and no user or password."""
+    if isinstance(url, str) and _KEY_IN_URL.search(_decoded(url)):
+        raise CarbiumError("request", f"{what} must not carry a key or a token: pass the key as api_key, which is sent in a header (a key in a URL ends up in logs and referers)")
     try:
         parsed = None if _UNSAFE.search(url) else httpx.URL(url)
         host = parsed.host if parsed is not None else ""  # decodes an xn-- label, which can fail

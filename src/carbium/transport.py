@@ -26,7 +26,6 @@ MAX_PERMIT_PER_BATCH = 2
 MAX_COMPUTE_PER_BATCH = 1  # simulateTransaction, or sendTransaction with preflight
 MAX_GET_BLOCK_PER_BATCH = 2
 _KEY = re.compile(r"^c_serv_[A-Za-z0-9]+$")
-_KEY_IN_URL = re.compile(r"api[-_]?key=|/c_serv_", re.IGNORECASE)
 _REQUEST_CODES = {-32600, -32601, -32602, -32700, -32012, -32015}
 _REQUEST_REASONS = {"PROGRAM_NOT_PROVISIONED", "CLASSIC_SPL_SCAN", "METHOD_NOT_SERVED", "UNKNOWN_METHOD"}
 _VERSIONED = ("getTransaction", "getBlock")  # mainnet carries version-1 transactions; without the option they are refused
@@ -94,8 +93,6 @@ class _Core:
         key = api_key or ""
         if key and not _KEY.fullmatch(key):
             raise CarbiumError("auth", "api_key must be a service key: c_serv_ followed by letters and digits")
-        if _KEY_IN_URL.search(endpoint):
-            raise CarbiumError("request", "the endpoint must not carry a key: pass api_key, which is sent in a header")
         self.endpoint = checked_url(endpoint, "the endpoint")
         self.timeout = timeout
         self.max_attempts = max_attempts
@@ -198,7 +195,6 @@ class _Core:
             message=str((error or {}).get("message") or text),
             reason=data.get("reason") if isinstance(data, dict) else None,
             retryable=flagged,
-            timed_out=timed_out,
             data=data,
             min_context_slot=min_context_slot,
         )

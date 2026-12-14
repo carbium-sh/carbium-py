@@ -85,6 +85,8 @@ class Fake(pb_grpc.GeyserServicer):
 
     async def SubscribeReplayInfo(self, request, context):
         self._seen("SubscribeReplayInfo", request, context)
+        if self.floor is None:  # the floor cannot be read
+            await context.abort(grpc.StatusCode.UNAVAILABLE, "cfan downstream unavailable")
         return pb.SubscribeReplayInfoResponse(first_available=self.floor)
 
 
@@ -372,9 +374,9 @@ def test_every_served_filter_reaches_the_server_and_every_other_map_is_refused()
     assert sorted(reached) == sorted(SERVED["filters"]) and refused == ["blockFooter"]
 
 
-def test_a_key_of_the_wrong_kind_or_in_the_endpoint_is_refused_before_anything_loads():
+def test_a_key_of_the_wrong_kind_or_an_endpoint_with_no_scheme_is_refused_before_anything_loads():
     for key, endpoint, kind in (("c_acct_" + "Abc123", carbium.stream.DEFAULT_ENDPOINT, "auth"), (KEY + "\n", carbium.stream.DEFAULT_ENDPOINT, "auth"),
-                                (KEY, "https://services.carbium.sh:9443/?api-key=" + KEY, "request"), (KEY, "services.carbium.sh:9443", "request")):
+                                (KEY, "services.carbium.sh:9443", "request")):
         with pytest.raises(CarbiumError) as caught:
             run(lambda: CarbiumStream.connect(key, endpoint=endpoint))
         assert caught.value.kind == kind and KEY not in caught.value.message
@@ -543,17 +545,23 @@ def test_the_backoff_goes_back_to_2_s_after_a_stream_that_delivered():
     assert 2.0 <= gaps[0] < 2.9 and gaps[1] >= 4.0 and 2.0 <= gaps[2] < 2.9, gaps
 
 
-def test_a_confirmed_stream_resumes_live_with_no_from_slot_and_no_floor_read():
-    async def main():
-        fake = Fake([script(slot(500), then=("UNAVAILABLE", "server shutting down, reconnect"))], floor=0)
+def test_a_reconnect_that_cannot_resume_reseeds_before_going_live():
+    """skill.md: a stream that ended may have a gap. At confirmed commitment, before any slot, or with a replay floor that
+    cannot be read, nothing can be resumed: the caller re-seeds (it went live over the gap)."""
+    async def main(scripts, filters, floor=0):
+        fake = Fake(scripts, floor=floor)
         async with Served(fake) as stream:
-            live = stream.subscribe_with_reconnect({**SLOTS, "commitment": "CONFIRMED"}, lambda u: None, _random=lambda: 0)
+            reseeds = []
+            live = stream.subscribe_with_reconnect(filters, lambda u: None, on_reseed=reseeds.append, _random=lambda: 0)
             await until(lambda: len(fake.first) == 2, 5)
             live.close()
             await live.done
-        return fake.first[1].HasField("from_slot"), [name for name, _, _ in fake.unary]
+        return reseeds, fake.first[1].HasField("from_slot"), [name for name, _, _ in fake.unary]
 
-    assert run(main) == (False, [])
+    shut = ("UNAVAILABLE", "server shutting down, reconnect")
+    assert run(lambda: main([script(slot(500), then=shut)], {**SLOTS, "commitment": "CONFIRMED"})) == ([{"last_slot": 500}], False, [])
+    assert run(lambda: main([script(then=shut)], SLOTS)) == ([{"last_slot": None}], False, [])
+    assert run(lambda: main([script(slot(900), then=shut)], SLOTS, floor=None)) == ([{"last_slot": 900}], False, ["SubscribeReplayInfo"])
 
 
 def test_the_jitter_adds_up_to_one_second_on_top_of_the_wait():

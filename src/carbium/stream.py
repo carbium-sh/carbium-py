@@ -12,7 +12,6 @@ from typing import Any, Callable, NamedTuple
 
 from ._http import checked
 from .errors import CarbiumError, Cause, Secret
-from .transport import _KEY_IN_URL
 
 DEFAULT_ENDPOINT = "https://services.carbium.sh:9443"
 MAX_MESSAGE = 64 * 2**20  # block and transaction frames can be several MiB
@@ -168,8 +167,6 @@ class CarbiumStream:
     async def connect(cls, api_key: str, *, endpoint: str = DEFAULT_ENDPOINT, max_message: int = MAX_MESSAGE) -> "CarbiumStream":
         if not _KEY.fullmatch(api_key or ""):
             raise CarbiumError("auth", "api_key must be the full service key (c_serv_…) with the grpc scope")
-        if _KEY_IN_URL.search(endpoint):
-            raise CarbiumError("request", "put the key in api_key, not in the endpoint")
         url = checked(endpoint, "the endpoint")
         if url.raw_path not in (b"", b"/") or url.fragment:
             raise CarbiumError("request", "the endpoint must be https://host:port, or http://host:port for a local server")
@@ -229,8 +226,9 @@ class CarbiumStream:
                                  on_status: Callable[[dict[str, Any]], Any] | None = None, _random: Callable[[], float] | None = None) -> ReconnectingStream:
         """A stream that follows the published reconnect table. The filter set is fixed for its life. on_update gets
         every update but pings and pongs and is called, never awaited: a reader must not block the stream, so hand slow
-        work to your own task or queue. on_reseed({"last_slot"}) runs after a gap, or when a resume cannot replay:
-        reload state over RPC there; it may be a coroutine function. An exception from a handler stops the stream."""
+        work to your own task or queue. on_reseed({"last_slot"}) runs after a gap, or when a reconnect cannot resume
+        (confirmed or finalized commitment, no slot seen yet, or a replay floor past the last slot or one that cannot be
+        read): reload state over RPC there; it may be a coroutine function. An exception from a handler stops the stream."""
         if inspect.iscoroutinefunction(on_update):
             raise CarbiumError("request", "on_update must be a plain function, not a coroutine function: a reader never awaits, so hand slow work to your own task or queue")
         base = build_request(filters)
@@ -326,16 +324,19 @@ class CarbiumStream:
             on_status({"type": "retry", "error": failure, "delay": delay, "attempt": attempt})
             await asyncio.sleep(delay)  # close() cancels the task, so the wait ends at once
             request = _without_from_slot(base)
+            # A stream that ended may have a gap (skill.md): resume from the last slot while the replay still holds it,
+            # else re-seed before going live: at confirmed or finalized, before any slot, or with a floor that cannot be read.
+            floor = None
             if can_resume and last_slot is not None:
                 try:
                     floor = (await self._stub.SubscribeReplayInfo(self._pb.SubscribeReplayInfoRequest(), metadata=self._metadata())).first_available
                 except Exception:
-                    floor = None  # the floor read failed: resume live
-                if floor is not None and last_slot >= floor:
-                    request.from_slot = last_slot
-                elif floor is not None:
-                    on_status({"type": "reseed", "error": None, "last_slot": last_slot})
-                    await _call(on_reseed, {"last_slot": last_slot})
+                    floor = None
+            if last_slot is not None and floor is not None and last_slot >= floor:
+                request.from_slot = last_slot
+            else:
+                on_status({"type": "reseed", "error": None, "last_slot": last_slot})
+                await _call(on_reseed, {"last_slot": last_slot})
 
     async def close(self) -> None:
         await self._channel.close()

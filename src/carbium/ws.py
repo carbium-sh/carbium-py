@@ -16,8 +16,8 @@ from websockets.exceptions import ConnectionClosed, InvalidHandshake, InvalidSta
 from ._gen import SUBSCRIPTIONS, PriceNotification
 from ._http import checked
 from .errors import CarbiumError, Secret, redact
-from .retry import server_hint_ms
-from .transport import _KEY_IN_URL, _kind
+from .retry import FULL_PRICE_STREAMS, server_hint_ms
+from .transport import _kind
 
 DEFAULT_URL = "wss://services.carbium.sh"
 _KEY = re.compile(r"^c_serv_[A-Za-z0-9]+$")
@@ -93,9 +93,7 @@ class CarbiumSocket:
         key = api_key or ""
         if key and not _KEY.fullmatch(key):
             raise CarbiumError("auth", "api_key must be the full service key (c_serv_…) with the websocket scope")
-        self.url = re.sub(r"^http", "ws", url).rstrip("/")
-        if _KEY_IN_URL.search(self.url):
-            raise CarbiumError("request", "put the key in api_key, not in the url")
+        self.url = re.sub(r"^http(s?):", lambda m: f"ws{m[1].lower()}:", url, flags=re.IGNORECASE).rstrip("/")
         parsed = checked(self.url, "the url", ("wss", "ws"))
         if parsed.fragment or not 0 < (parsed.port or 1) < 65536:
             raise CarbiumError("request", "the url must be wss://host[:port][/path], with no fragment")
@@ -107,7 +105,7 @@ class CarbiumSocket:
         self._by_server: dict[int, _Handle] = {}
         self._pending: dict[int, tuple[str, asyncio.Future[Any], _Handle | None, Any]] = {}  # method, answer, the handle a bind names, its connection
         self._next_id = self._next_local = 1
-        self._attempt = self._overload_closes = 0
+        self._attempt = self._overload_closes = self._credits_pending_closes = 0
         self._credits_exhausted_once = self._ever_opened = self._closed_by_user = False
         self._fatal: CarbiumError | None = None
         self._ws: ClientConnection | None = None
@@ -357,7 +355,8 @@ class CarbiumSocket:
             except CarbiumError as e:
                 if e.kind == "socket":
                     return  # the close rules bind it again on the next connection
-                if e.code == -32005 and (e.reason is None or e.reason in _RETRY_REASONS) and attempt < 4:
+                full = FULL_PRICE_STREAMS in e.message
+                if e.code == -32005 and not full and (e.reason is None or e.reason in _RETRY_REASONS) and attempt < 4:
                     backoff = min(4.0, 0.25 * 2 ** (attempt - 1))
                     await asyncio.sleep(max((e.retry_after_ms if e.retry_after_ms is not None else 1000) / 1000, backoff) + int(self._random() * 251) / 1000)
                     # The connection may have dropped and come back during the wait. Its re-bind found this one still in
@@ -418,6 +417,10 @@ class CarbiumSocket:
         self._last_close = info
         if code == 1012 and reason == "stream_gap_reseed_required":
             self._gap = True
+        if (code, reason) != (1013, "credits_pending"):
+            # a close of another kind ends a run of credits_pending closes; a notification does not: the server sends
+            # that close after bytes it has delivered
+            self._credits_pending_closes = 0
         self._ws = None
         dropped = CarbiumError("socket", f"socket closed {code} {reason}".strip(), code=code, reason=reason or None)
         for _, future, _, _ in self._pending.values():
@@ -446,7 +449,12 @@ class CarbiumSocket:
         if code == 1008:
             return self._die(CarbiumError("socket", f"the server closed the socket: {reason}", code=1008, reason=reason or None))
         if code == 1013 and reason == "credits_pending":
-            return 1.0 + r * 0.5
+            # about 1 s for the first three in a row (skill.md: back off after 3 failed reconnects), then 2 to 4 s, doubling to 30 s
+            n, self._credits_pending_closes = self._credits_pending_closes, self._credits_pending_closes + 1
+            if n < 3:
+                return 1.0 + r * 0.5
+            cap = min(30.0, 2.0 ** min(n - 1, 5))
+            return cap / 2 + r * cap / 2
         if code == 1013:  # slow_consumer or delivery_overload_retry: at least 1 s, further back after each close in a row
             cap = min(30.0, 2.0 ** min(self._overload_closes, 5))  # bounded: the count may grow without end
             self._overload_closes += 1

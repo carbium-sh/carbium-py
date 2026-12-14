@@ -131,11 +131,19 @@ def test_a_node_behind_the_asked_slot_waits_for_it_to_catch_up(planted):
     assert 1100 <= planted.gaps_ms[0] < 1700
 
 
-def test_a_timeout_is_tried_twice_and_keeps_its_cause(planted):
-    planted.answer(200, ok(), delay=1.5, times=2)
+def test_a_timeout_is_a_network_error_with_no_answer_tried_4_times_and_keeps_its_cause(planted):
+    planted.answer(200, ok(), delay=1.5, times=4)
     e = failure(client(planted, timeout=0.15).get_slot)
-    assert (len(planted.requests), e.kind, e.http_status) == (2, "transport", 0)
+    assert (len(planted.requests), e.kind, e.http_status) == (4, "transport", 0)
     assert e.__cause__ is not None and "timeout" in e.__cause__.type_name.lower()
+
+
+def test_503_quote_upstream_not_configured_is_sent_once_and_compat_verbs_matches_only_its_own_message(planted):
+    planted.answer(503, err(-32011, "quote upstream not configured"))
+    assert (failure(client(planted).get_slot).http_status, len(planted.requests)) == (503, 1)
+    from carbium.retry import STANDARD, decide_retry
+    assert decide_retry(method="getSlot", status=503, message="compat verbs not initialised").max_attempts == 3
+    assert decide_retry(method="getSlot", status=503, message="compat verbs not initialised yet") == STANDARD
 
 
 def test_an_answer_that_is_not_json_rpc_is_an_upstream_error(planted):
@@ -221,11 +229,9 @@ def test_a_key_is_cut_wherever_its_label_appears_after_a_letter_a_digit_an_under
     assert redact("sync" + "_acct_balance and magi" + "c_serv_" + "status") == "sync" + "_acct_… and magi" + "c_serv_…"
 
 
-def test_a_key_of_the_wrong_kind_or_in_the_address_is_refused_at_once():
+def test_a_key_of_the_wrong_kind_is_refused_at_once():
     assert failure(lambda: Carbium("c_acct_" + "Abc123")).kind == "auth"
     assert failure(lambda: Carbium("not a key")).kind == "auth"
-    assert failure(lambda: Carbium(KEY, endpoint="https://services.carbium.sh/?api-key=" + KEY)).kind == "request"
-    assert failure(lambda: Carbium(KEY, endpoint="https://services.carbium.sh/" + KEY)).kind == "request"
     assert KEY not in failure(lambda: Carbium(KEY + "!")).message
     Carbium("").close()  # an empty key means keyless
 

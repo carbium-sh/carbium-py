@@ -176,8 +176,6 @@ def test_the_wrong_kind_of_credential_or_one_in_the_address_is_refused_at_once()
         assert e.kind == "auth" and ACCT not in e.message
     unsafe = failure(lambda: CarbiumAccount(session_token=SESSION + "\n"))
     assert unsafe.kind == "auth" and SESSION not in unsafe.message
-    assert failure(lambda: CarbiumAccount(base_url="https://carbium.sh/?token=" + SESSION)).kind == "request"
-    assert failure(lambda: CarbiumAccount(base_url="https://carbium.sh/" + ACCT)).kind == "request"
 
 
 def test_a_204_is_none_and_a_network_error_keeps_its_cause(planted):
