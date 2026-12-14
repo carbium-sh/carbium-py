@@ -22,6 +22,9 @@ DEFAULT_ENDPOINT = "https://services.carbium.sh"
 MAX_BODY_BYTES = 51200
 MAX_BATCH = 100
 MAX_PERMIT_PER_BATCH = 2
+# A batch over either is refused whole by the door with 400 -32600 BATCH_PERMIT_CAP.
+MAX_COMPUTE_PER_BATCH = 1  # simulateTransaction, or sendTransaction with preflight
+MAX_GET_BLOCK_PER_BATCH = 2
 _KEY = re.compile(r"^c_serv_[A-Za-z0-9]+$")
 _KEY_IN_URL = re.compile(r"api[-_]?key=|/c_serv_", re.IGNORECASE)
 _REQUEST_CODES = {-32600, -32601, -32602, -32700, -32012, -32015}
@@ -67,6 +70,12 @@ def _min_context_slot(params: Any) -> float | None:
                 return item.get("minContextSlot")
     return None
 
+
+
+def _skips_preflight(params: Any) -> bool:
+    """True when a sendTransaction call's config sets skipPreflight: such a send needs no compute permit."""
+    config = params[1] if isinstance(params, (list, tuple)) and len(params) > 1 else None
+    return isinstance(config, dict) and config.get("skipPreflight") is True
 
 class _Core:
     """Everything but the I/O: builds bodies, reads answers and decides what one attempt leads to."""
@@ -130,6 +139,12 @@ class _Core:
             raise CarbiumError("request", "DAS methods share a batch only with other DAS methods")
         if sum(METHODS[name].permit for name in names) > MAX_PERMIT_PER_BATCH:
             raise CarbiumError("request", f"a batch holds at most {MAX_PERMIT_PER_BATCH} of the heavier reads")
+        compute = sum(1 for method, params in calls if method == "simulateTransaction" or (method == "sendTransaction" and not _skips_preflight(params)))
+        if compute > MAX_COMPUTE_PER_BATCH:
+            raise CarbiumError("request", f"a batch holds at most {MAX_COMPUTE_PER_BATCH} call that needs a compute permit (simulateTransaction, sendTransaction with preflight), not {compute}")
+        blocks = names.count("getBlock")
+        if blocks > MAX_GET_BLOCK_PER_BATCH:
+            raise CarbiumError("request", f"a batch holds at most {MAX_GET_BLOCK_PER_BATCH} getBlock calls, not {blocks}")
         payload = [self._one(method, params) for method, params in calls]
         return self._encode(payload), [call["id"] for call in payload]
 

@@ -152,6 +152,12 @@ def test_a_network_error_keeps_its_cause():
     assert (e.kind, e.http_status, e.retryable) == ("transport", 0, True) and e.__cause__ is not None
 
 
+def test_a_send_with_skip_preflight_needs_no_compute_permit_and_two_get_block_calls_share_a_batch(planted):
+    planted.answer(200, [{"jsonrpc": "2.0", "id": i, "result": None} for i in range(1, 5)])
+    results = client(planted).batch([("simulateTransaction", ["a"]), ("sendTransaction", ["b", {"skipPreflight": True}]), ("getBlock", [1]), ("getBlock", [2])])
+    assert len(results) == 4 and [r["method"] for r in planted.requests[0]["json"]] == ["simulateTransaction", "sendTransaction", "getBlock", "getBlock"]
+
+
 def test_a_batch_the_service_would_refuse_is_refused_before_it_is_sent(planted):
     c = client(planted)
     many_keys = ["So11111111111111111111111111111111111111112"] * 2000
@@ -164,6 +170,10 @@ def test_a_batch_the_service_would_refuse_is_refused_before_it_is_sent(planted):
         ([("getAccountInfo", ["a"]), ("getAccountInfo", ["b"]), ("getAccountInfo", ["c"])], "at most 2"),
         ([("getMultipleAccounts", [many_keys])], "51200"),
         ([("notAMethod", [])], "not a method"),
+        ([("simulateTransaction", ["a"]), ("simulateTransaction", ["b"])], "compute permit"),
+        ([("simulateTransaction", ["a"]), ("sendTransaction", ["b"])], "compute permit"),
+        ([("getBlock", [1]), ("getBlock", [2]), ("getBlock", [3])], "getBlock calls, not 3"),
+        ([("getSlot", []), ("getTokenLargestAccounts", ["m"])], "cannot be sent in a batch"),
     ]:
         e = failure(lambda: c.batch(calls))
         assert e.kind == "request" and expect in e.message, (calls[:1], e.message)

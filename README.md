@@ -57,7 +57,8 @@ asset = carbium.get_asset(id=mint)
 # Any served method by its wire name.
 slot = carbium.rpc("getSlot", [{"commitment": "confirmed"}])
 
-# A JSON-RPC batch: 1 to 100 calls, at most two permit methods, DAS only with DAS.
+# A JSON-RPC batch: 1 to 100 calls, at most two permit methods, one simulateTransaction or preflighted
+# sendTransaction and two getBlock calls, DAS only with DAS.
 results = carbium.batch([("getSlot", []), ("getHealth", [])])
 
 # A transaction your own wallet signed, sent as base64. It is never sent twice.
@@ -76,9 +77,9 @@ async def latest_slot() -> int:
         return await client.get_slot()
 ```
 
-Token scans (`getTokenAccountsByOwner`, `getTokenAccountsByDelegate`) are billed by rows, up to 100,005 credits;
-`getProgramAccounts` costs 505; a `getTransactionsForAddress` walk costs 55 plus 50 per upstream call after the first,
-up to 51,255 at `limit` 1000. Name a mint, keep `limit` small, and read the method notes at
+Token scans (`getTokenAccountsByOwner`, `getTokenAccountsByDelegate`) are billed by rows, 1 credit for 20 then 1 per
+row, up to 9,981 credits; `getProgramAccounts` costs 10; a `getTransactionsForAddress` walk costs 1 plus 1 per upstream
+call after the first, up to 1,025 at `limit` 1000. Name a mint, keep `limit` small, and read the method notes at
 https://carbium.sh/skill.md before running one in a loop.
 
 The integrator fee is taken in the token `integratorFee.mint` names. A token fee goes to that wallet's associated token
@@ -274,7 +275,9 @@ Keyless, 300 requests a minute per client. The four public routes: `search`, `lo
 
 ## Limits checked before sending
 
-Body 51,200 bytes; a batch holds 1 to 100 calls with at most two permit methods, DAS only with DAS; the scans,
+Body 51,200 bytes; a batch holds 1 to 100 calls with at most two permit methods, one call that needs a compute permit
+(`simulateTransaction`, `sendTransaction` with preflight) and two `getBlock` calls (the client refuses a batch over them
+before sending it, a request error with no code; the door's own answer to one is 400 `-32600` `BATCH_PERMIT_CAP`); DAS only with DAS; the scans (`getTokenLargestAccounts` among them),
 `getSupply`, `getLargestAccounts`, the fee extras, `getTransactionsForAddress`, `prices`, `health`, `quote` and `swap`
 never batch; a method the services do not serve is refused before it is sent; token `batch` takes up to 500 mints.
 

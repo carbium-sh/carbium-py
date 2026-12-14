@@ -625,6 +625,13 @@ class TokenBalance(TypedDict):
     programId: NotRequired[Base58]
     uiTokenAmount: TokenAmount
 
+class TokenLargestAccount(TypedDict):
+    amount: str
+    decimals: Number
+    uiAmount: Number | None
+    uiAmountString: str
+    address: Base58
+
 class TransactionAccountKey(TypedDict):
     pubkey: Base58
     signer: bool
@@ -811,6 +818,10 @@ class WithContext_TokenAmount(TypedDict):
     context: Context
     value: TokenAmount
 
+class WithContext_TokenLargestAccount_array(TypedDict):
+    context: Context
+    value: list[TokenLargestAccount]
+
 class GetBlocksConfig(TypedDict):
     commitment: NotRequired[Commitment]
 
@@ -854,6 +865,9 @@ class GetTokenAccountBalanceConfig(TypedDict):
 
 class GetTokenAccountsOptions(TypedDict):
     showZeroBalance: NotRequired[bool]
+
+class GetTokenLargestAccountsConfig(TypedDict):
+    commitment: NotRequired[Commitment]
 
 class GetTokenSupplyConfig(TypedDict):
     commitment: NotRequired[Commitment]
@@ -955,6 +969,7 @@ METHODS: dict[str, Method] = {
     "getTokenAccounts": Method("das", "by-name", "das", False, "get_token_accounts"),
     "getTokenAccountsByDelegate": Method("rpc", "by-position", "never", False, "get_token_accounts_by_delegate"),
     "getTokenAccountsByOwner": Method("rpc", "by-position", "never", False, "get_token_accounts_by_owner"),
+    "getTokenLargestAccounts": Method("rpc", "by-position", "never", False, "get_token_largest_accounts"),
     "getTokenSupply": Method("rpc", "by-position", "any", True, "get_token_supply"),
     "getTransaction": Method("rpc", "by-position", "any", True, "get_transaction"),
     "getTransactionCount": Method("rpc", "by-position", "any", False, "get_transaction_count"),
@@ -1149,6 +1164,9 @@ class RpcMethods:
 
     def get_token_accounts_by_owner(self, owner: Base58, filter: TokenAccountsFilter, config: AccountInfoConfig | None = None) -> WithContext_KeyedAccount_array:
         return self._call("getTokenAccountsByOwner", _positional(owner, filter, config))
+
+    def get_token_largest_accounts(self, mint: Base58, config: GetTokenLargestAccountsConfig | None = None) -> WithContext_TokenLargestAccount_array:
+        return self._call("getTokenLargestAccounts", _positional(mint, config))
 
     def get_token_supply(self, mint: Base58, config: GetTokenSupplyConfig | None = None) -> WithContext_TokenAmount:
         return self._call("getTokenSupply", _positional(mint, config))
@@ -1360,6 +1378,9 @@ class AsyncRpcMethods:
 
     async def get_token_accounts_by_owner(self, owner: Base58, filter: TokenAccountsFilter, config: AccountInfoConfig | None = None) -> WithContext_KeyedAccount_array:
         return await self._call("getTokenAccountsByOwner", _positional(owner, filter, config))
+
+    async def get_token_largest_accounts(self, mint: Base58, config: GetTokenLargestAccountsConfig | None = None) -> WithContext_TokenLargestAccount_array:
+        return await self._call("getTokenLargestAccounts", _positional(mint, config))
 
     async def get_token_supply(self, mint: Base58, config: GetTokenSupplyConfig | None = None) -> WithContext_TokenAmount:
         return await self._call("getTokenSupply", _positional(mint, config))

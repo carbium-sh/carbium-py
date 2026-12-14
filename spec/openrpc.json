@@ -7,7 +7,7 @@
   "license": {
    "name": "MIT"
   },
-  "x-sdk-commit": "5a493786a86ae8504ebbe3342d73f29735dc2054"
+  "x-sdk-commit": "1709b92d6486c5eebe008d673d510936469bf3e7"
  },
  "servers": [
   {
@@ -2654,6 +2654,56 @@
        "value": {
         "encoding": "base64"
        }
+      }
+     ]
+    }
+   ],
+   "x-batch": "never",
+   "x-permit": false
+  },
+  {
+   "name": "getTokenLargestAccounts",
+   "tags": [
+    {
+     "name": "rpc"
+    }
+   ],
+   "paramStructure": "by-position",
+   "params": [
+    {
+     "name": "mint",
+     "required": true,
+     "schema": {
+      "$ref": "#/components/schemas/Base58"
+     }
+    },
+    {
+     "name": "config",
+     "required": false,
+     "schema": {
+      "type": "object",
+      "properties": {
+       "commitment": {
+        "$ref": "#/components/schemas/Commitment"
+       }
+      }
+     }
+    }
+   ],
+   "result": {
+    "name": "result",
+    "schema": {
+     "$ref": "#/components/schemas/WithContext_TokenLargestAccount_array"
+    }
+   },
+   "examples": [
+    {
+     "name": "example",
+     "description": "Replace each value in angle brackets with your own.",
+     "params": [
+      {
+       "name": "mint",
+       "value": "<mint>"
       }
      ]
     }
@@ -7444,6 +7494,36 @@
      "uiTokenAmount"
     ]
    },
+   "TokenLargestAccount": {
+    "type": "object",
+    "properties": {
+     "amount": {
+      "type": "string"
+     },
+     "decimals": {
+      "type": "number"
+     },
+     "uiAmount": {
+      "type": [
+       "number",
+       "null"
+      ]
+     },
+     "uiAmountString": {
+      "type": "string"
+     },
+     "address": {
+      "$ref": "#/components/schemas/Base58"
+     }
+    },
+    "required": [
+     "address",
+     "amount",
+     "decimals",
+     "uiAmount",
+     "uiAmountString"
+    ]
+   },
    "TransactionAccountKey": {
     "type": "object",
     "properties": {
@@ -8346,6 +8426,24 @@
      },
      "value": {
       "$ref": "#/components/schemas/TokenAmount"
+     }
+    },
+    "required": [
+     "context",
+     "value"
+    ]
+   },
+   "WithContext_TokenLargestAccount_array": {
+    "type": "object",
+    "properties": {
+     "context": {
+      "$ref": "#/components/schemas/Context"
+     },
+     "value": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/TokenLargestAccount"
+      }
      }
     },
     "required": [

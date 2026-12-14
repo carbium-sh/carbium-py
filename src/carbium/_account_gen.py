@@ -249,23 +249,38 @@ class UsageQuoteLine(TypedDict):
     calls: int
     failed: int
     refused: int | None
+    refused_by: dict[str, Number]
     credits_charged: int
+    resp_bytes: int
     p50_ms: Number | None
     p99_ms: Number | None
 
 UsageQuoteGap = TypedDict("UsageQuoteGap", {"from": "str", "to": "str"})
+
+class UsageQuotePeak(TypedDict):
+    rps: int
+    at: str
+    tried_rps: int
+    by_method: dict[str, Number]
+
+class UsageQuotePlan(TypedDict):
+    name: str
+    rps: int | None
 
 class UsageQuoteUsage(TypedDict):
     hours_span: int
     hours_known: int
     unknown: list[UsageQuoteGap]
     lines: list[UsageQuoteLine]
+    peak: UsageQuotePeak | None
+    plan: UsageQuotePlan | None
 
 class BalanceBalanceView(TypedDict):
     granted: int
     used: int
     remaining: int
     runway_secs: int | None
+    unlimited: NotRequired[bool]
 
 class BalanceInvoiceView(TypedDict):
     period_start: str | None
@@ -715,7 +730,7 @@ class AccountMethods:
         return self._request("usage_latency", "/v1/usage/latency", query={"from": from_, "to": to, "key_id": key_id})
 
     def usage_quote(self, *, from_: str | None = None, to: str | None = None, key_id: int | None = None) -> UsageQuoteUsage:
-        """GET /v1/usage/quote: {hours_span, hours_known, unknown: [{from, to}], lines: [{method, upstream, calls, failed, refused, credits_charged, p50_ms, p99_ms}]}: one line per kind of quote, swap and prices call over the range; upstream tells a quote with USD values (cquote_usd), a gasless swap (swap_gasless) or the older GET quote address (cq1) apart, and "" is a call stopped before it reached a route. failed is answered but not ok, refused is stopped at the door, never both. Refusals are counted on a method's "" line; refused is null on a line where none is counted. p50_ms and p99_ms are milliseconds over answered calls, null when there are none. unknown lists the hours not counted yet (this hour among them); a number is never 0 for not known. A key_id that is not yours is 404. Answers are kept 60 s. Request: none; the same ?from=, ?to= and ?key_id= as GET /v1/usage."""
+        """GET /v1/usage/quote: {hours_span, hours_known, unknown: [{from, to}], lines: [{method, upstream, calls, failed, refused, refused_by, credits_charged, resp_bytes, p50_ms, p99_ms}], peak, plan}: one line per kind of quote, swap, prices and health call; upstream cquote_usd is a quote in USD, swap_gasless a gasless swap, cq1 the old GET quote path, prices_stream the price stream (prices: opens; wsStreamBytes: bytes sent, credits also in WebSocket usage), "" a call stopped before a route. failed is answered but not ok, refused stopped at the door, never both; refusals are counted on a method's "" line (refused null elsewhere), refused_by by reason ({"rate": 3}), none named before 2026-12-10. p50_ms, p99_ms: ms over answered calls, else null. quote, swap and prices share the plan's rate: peak {rps, at, tried_rps, by_method} is the account's busiest second or null; plan {name, rps}. A peak up to twice rps is the burst; "rate" refusals mean the limit. unknown lists the hours not counted yet; a number is never 0 for not known. A key_id that is not yours is 404. Answers are kept 60 s. Request: none; the same ?from=, ?to= and ?key_id= as GET /v1/usage."""
         return self._request("usage_quote", "/v1/usage/quote", query={"from": from_, "to": to, "key_id": key_id})
 
     def account_get(self) -> SignupAccountFull:
@@ -938,7 +953,7 @@ class AsyncAccountMethods:
         return await self._request("usage_latency", "/v1/usage/latency", query={"from": from_, "to": to, "key_id": key_id})
 
     async def usage_quote(self, *, from_: str | None = None, to: str | None = None, key_id: int | None = None) -> UsageQuoteUsage:
-        """GET /v1/usage/quote: {hours_span, hours_known, unknown: [{from, to}], lines: [{method, upstream, calls, failed, refused, credits_charged, p50_ms, p99_ms}]}: one line per kind of quote, swap and prices call over the range; upstream tells a quote with USD values (cquote_usd), a gasless swap (swap_gasless) or the older GET quote address (cq1) apart, and "" is a call stopped before it reached a route. failed is answered but not ok, refused is stopped at the door, never both. Refusals are counted on a method's "" line; refused is null on a line where none is counted. p50_ms and p99_ms are milliseconds over answered calls, null when there are none. unknown lists the hours not counted yet (this hour among them); a number is never 0 for not known. A key_id that is not yours is 404. Answers are kept 60 s. Request: none; the same ?from=, ?to= and ?key_id= as GET /v1/usage."""
+        """GET /v1/usage/quote: {hours_span, hours_known, unknown: [{from, to}], lines: [{method, upstream, calls, failed, refused, refused_by, credits_charged, resp_bytes, p50_ms, p99_ms}], peak, plan}: one line per kind of quote, swap, prices and health call; upstream cquote_usd is a quote in USD, swap_gasless a gasless swap, cq1 the old GET quote path, prices_stream the price stream (prices: opens; wsStreamBytes: bytes sent, credits also in WebSocket usage), "" a call stopped before a route. failed is answered but not ok, refused stopped at the door, never both; refusals are counted on a method's "" line (refused null elsewhere), refused_by by reason ({"rate": 3}), none named before 2026-12-10. p50_ms, p99_ms: ms over answered calls, else null. quote, swap and prices share the plan's rate: peak {rps, at, tried_rps, by_method} is the account's busiest second or null; plan {name, rps}. A peak up to twice rps is the burst; "rate" refusals mean the limit. unknown lists the hours not counted yet; a number is never 0 for not known. A key_id that is not yours is 404. Answers are kept 60 s. Request: none; the same ?from=, ?to= and ?key_id= as GET /v1/usage."""
         return await self._request("usage_quote", "/v1/usage/quote", query={"from": from_, "to": to, "key_id": key_id})
 
     async def account_get(self) -> SignupAccountFull:
