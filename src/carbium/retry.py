@@ -18,6 +18,7 @@ class Plan:
 
 STANDARD = Plan(250, 4000, 4)
 _INTERNAL = re.compile(r"^(Internal error|das upstream refused the request|upstream internal error)$")
+_NOT_CONFIGURED = ("quote upstream not configured", "swap upstream not configured", "quote plane upstream not configured")
 
 
 # -32005 refusing a price stream because the account holds all its plan includes: waiting cannot free one (skill.md).
@@ -42,18 +43,14 @@ def decide_retry(
         return STANDARD
     if retryable is False:
         return None
-    if status == 429:
-        return Plan(100, 5000, 6) if code == -32010 else STANDARD
+    if status in (429, 500):  # a 429, a scan index behind (-32010) too, and a 5xx on a read: 4 attempts (skill.md)
+        return STANDARD
     if status == 425:
         return Plan(0, 0, 2)
     if status == 502:
         return None if "response too large" in message else STANDARD
     if status == 503:
-        if message.startswith("upstream RPC unavailable"):
-            return Plan(2000, 8000, 4)
-        if message == "compat verbs not initialised":
-            return Plan(STANDARD.base_ms, STANDARD.cap_ms, 3)
-        if message.startswith("quote upstream not configured"):
+        if message.startswith(_NOT_CONFIGURED):
             return None  # no quote service behind this endpoint: stop (skill.md)
         return STANDARD
     if status == 504:
@@ -78,7 +75,7 @@ def decide_retry(
     if code == -32011 and message == "das upstream timed out":
         return STANDARD
     if code == -32603 and _INTERNAL.match(message):
-        return Plan(STANDARD.base_ms, STANDARD.cap_ms, 2)
+        return STANDARD
     if code == -32010 and "peer refused the copy" in message:
         return Plan(20000, 20000, 2)
     return None

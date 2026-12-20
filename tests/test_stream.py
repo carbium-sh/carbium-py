@@ -87,6 +87,8 @@ class Fake(pb_grpc.GeyserServicer):
         self._seen("SubscribeReplayInfo", request, context)
         if self.floor is None:  # the floor cannot be read
             await context.abort(grpc.StatusCode.UNAVAILABLE, "cfan downstream unavailable")
+        if self.floor == "unset":  # an answer with no first_available: nothing is retained to replay
+            return pb.SubscribeReplayInfoResponse()
         return pb.SubscribeReplayInfoResponse(first_available=self.floor)
 
 
@@ -562,6 +564,22 @@ def test_a_reconnect_that_cannot_resume_reseeds_before_going_live():
     assert run(lambda: main([script(slot(500), then=shut)], {**SLOTS, "commitment": "CONFIRMED"})) == ([{"last_slot": 500}], False, [])
     assert run(lambda: main([script(then=shut)], SLOTS)) == ([{"last_slot": None}], False, [])
     assert run(lambda: main([script(slot(900), then=shut)], SLOTS, floor=None)) == ([{"last_slot": 900}], False, ["SubscribeReplayInfo"])
+
+
+def test_a_floor_answer_with_no_first_available_reseeds_nothing_is_retained_to_replay():
+    """stream.md: an answer with no firstAvailable means nothing is retained: re-seed at once and subscribe with no from_slot
+    (it read the floor as slot 0 and resumed)."""
+    async def main():
+        fake = Fake([script(slot(900), then=("UNAVAILABLE", "server shutting down, reconnect"))], floor="unset")
+        async with Served(fake) as stream:
+            reseeds = []
+            live = stream.subscribe_with_reconnect(SLOTS, lambda u: None, on_reseed=reseeds.append, _random=lambda: 0)
+            await until(lambda: len(fake.first) == 2, 5)
+            live.close()
+            await live.done
+        return reseeds, fake.first[1].HasField("from_slot"), [name for name, _, _ in fake.unary]
+
+    assert run(main) == ([{"last_slot": 900}], False, ["SubscribeReplayInfo"])
 
 
 def test_the_jitter_adds_up_to_one_second_on_top_of_the_wait():

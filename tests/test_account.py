@@ -40,7 +40,7 @@ def test_an_account_key_goes_as_a_bearer_and_an_error_carries_the_services_code(
     assert a.keys_list()[0]["key_id"] == 1
     assert planted.requests[0]["headers"]["authorization"] == f"Bearer {ACCT}" and planted.routes[0] == "GET /v1/keys"
     e = failure(a.account_balance)
-    assert (e.kind, e.http_status, e.code, e.retry_after_ms, e.request_id, e.retryable) == ("account", 429, "rate_limited", 37000, "rid-2", False)
+    assert (e.kind, e.http_status, e.code, e.retry_after_ms, e.request_id, e.retryable) == ("account", 429, "rate_limited", 37000, "rid-2", True)
     assert e.message == "too many calls: wait Retry-After seconds (x-request-id: rid-2)"
     e = failure(lambda: a.keys_create({"name": "x"}))
     assert (e.kind, e.http_status, e.code) == ("account", 415, None) and "Content-Type" in e.message
@@ -92,7 +92,13 @@ def test_nothing_is_sent_twice(planted):
     first = failure(lambda: a.keys_create({"name": "x"}))
     second = failure(a.keys_list)
     assert len(planted.requests) == 2
-    assert (first.retryable, first.retry_after_ms, second.retryable, second.retry_after_ms) == (True, 2000, False, 3000)
+    assert (first.retryable, first.retry_after_ms, second.retryable, second.retry_after_ms) == (True, 2000, True, 3000)
+
+
+def test_a_429_with_no_retry_hint_the_registration_cap_is_not_retryable(planted):
+    planted.answer(429, {"error": "rate_limited", "message": "registration cap (ip)"})
+    e = failure(key_client(planted).account_balance)
+    assert (e.http_status, e.code, e.retryable, e.retry_after_ms, len(planted.requests)) == (429, "rate_limited", False, None, 1)
 
 
 def test_a_call_the_held_credential_cannot_make_is_refused_before_it_is_sent(planted):

@@ -23,6 +23,10 @@ DEFAULT_URL = "wss://services.carbium.sh"
 _KEY = re.compile(r"^c_serv_[A-Za-z0-9]+$")
 _RETRY_REASONS = {"RATE_LIMITED", "LOAD_SHED", "FREE_SUBNET_LIMITED", "FREE_TIER_BUSY", "CREDITS_PENDING"}
 _BIND_BATCH = 32
+# The handshake refusal of a key whose paid term ended, before the account moved to Free (the guide's handshake
+# refusals): the account moves to Free within about a minute and the key works then, so wait that long and try once more.
+_TERM_ENDED = "api key suspended: the plan term ended; renew on the dashboard"
+_TERM_ENDED_WAIT_MS = 60_000
 _MAX_MESSAGE = 100 * 2**20  # a full block notification can run to many megabytes
 
 Callback = Callable[[Any], None]
@@ -84,7 +88,8 @@ def _quiet(ready: asyncio.Future[int]) -> None:
 class CarbiumSocket:
     """Subscriptions on one WebSocket, opened on the first subscribe. The service key goes in the x-api-key header,
     never in the address. Callbacks: on_reseed(info) after every reconnect once all is bound again (info["gap"] is
-    true after close 1012 stream_gap_reseed_required); on_fatal(error) once, when the socket gives up; on_error(error)
+    true after close 1012 stream_gap_reseed_required); on_fatal(error) once, when the socket gives up (a key refusal,
+    except a first handshake refused because the plan term ended: it waits a minute and tries once more); on_error(error)
     for a subscription refused when bound again; on_state(state, info). Notification callbacks run in the loop."""
 
     def __init__(self, api_key: str | None = None, *, url: str = DEFAULT_URL, on_reseed: Callback | None = None,
@@ -106,7 +111,7 @@ class CarbiumSocket:
         self._pending: dict[int, tuple[str, asyncio.Future[Any], _Handle | None, Any]] = {}  # method, answer, the handle a bind names, its connection
         self._next_id = self._next_local = 1
         self._attempt = self._overload_closes = self._credits_pending_closes = 0
-        self._credits_exhausted_once = self._ever_opened = self._closed_by_user = False
+        self._credits_exhausted_once = self._term_ended_once = self._ever_opened = self._closed_by_user = False
         self._fatal: CarbiumError | None = None
         self._ws: ClientConnection | None = None
         self._task: asyncio.Task[None] | None = None
@@ -227,7 +232,10 @@ class CarbiumSocket:
                 ws = await _connect(self.url, additional_headers=headers, logger=_LOG, max_size=_MAX_MESSAGE)
             except InvalidStatus as e:
                 status = e.response.status_code
-                if status in (401, 403):
+                if status == 401 and not self._term_ended_once and _TERM_ENDED in (e.response.body or b"").decode("utf-8", "replace"):
+                    self._term_ended_once = True
+                    hint = _TERM_ENDED_WAIT_MS
+                elif status in (401, 403):
                     why = "unknown, suspended or revoked key, or no websocket scope" if status == 401 else "address not allowed or no websocket scope"
                     return self._die(CarbiumError("auth", f"websocket handshake refused: {why}", http_status=status))
                 if status == 429:

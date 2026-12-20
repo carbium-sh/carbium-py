@@ -212,7 +212,7 @@ class CarbiumStream:
         return await self._unary("Ping", self._pb.PingRequest(count=count))
 
     async def subscribe_replay_info(self) -> Any:
-        """The first slot a from_slot replay can start from."""
+        """The first slot a from_slot replay can start from; an answer with no first_available retains nothing to replay."""
         return await self._unary("SubscribeReplayInfo", self._pb.SubscribeReplayInfoRequest())
 
     async def subscribe(self, filters: dict[str, Any]) -> Any:
@@ -325,11 +325,13 @@ class CarbiumStream:
             await asyncio.sleep(delay)  # close() cancels the task, so the wait ends at once
             request = _without_from_slot(base)
             # A stream that ended may have a gap (skill.md): resume from the last slot while the replay still holds it,
-            # else re-seed before going live: at confirmed or finalized, before any slot, or with a floor that cannot be read.
+            # else re-seed before going live: at confirmed or finalized, before any slot, with a floor that cannot be read,
+            # or with none (an answer with no first_available: nothing is retained to replay).
             floor = None
             if can_resume and last_slot is not None:
                 try:
-                    floor = (await self._stub.SubscribeReplayInfo(self._pb.SubscribeReplayInfoRequest(), metadata=self._metadata())).first_available
+                    answer = await self._stub.SubscribeReplayInfo(self._pb.SubscribeReplayInfoRequest(), metadata=self._metadata())
+                    floor = answer.first_available if answer.HasField("first_available") else None
                 except Exception:
                     floor = None
             if last_slot is not None and floor is not None and last_slot >= floor:

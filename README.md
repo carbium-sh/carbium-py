@@ -120,20 +120,23 @@ Every failure is a `CarbiumError`.
 
 The RPC client follows the retry policy published in skill.md: it waits the larger of the server's hint
 (`retry-after-ms`, else `retryAfterMs` in the error's data, else `Retry-After`) and 250 ms doubling to 4 s, plus up to
-250 ms of jitter, and tries at most 4 times unless the published row says otherwise. A hint over `max_hint_ms` (30 s by
-default) is not waited for: the error comes back at once with it in `retry_after_ms`. `send_transaction`, 401, 402
-(credits exhausted), 403, bad params (apart from `get_transactions_for_address`'s `-32602` "the walk read no history",
-which is retried), unknown methods and every answer marked `retryable: false` are never retried. `Carbium(retry=False)`
-turns retries off; `max_attempts` lowers the attempt count. The account, DCA and token clients never retry: they hand
-back `retryable` and `retry_after_ms`. Keys, session tokens and webhook secrets never appear in error messages, data,
-reprs or logs. An endpoint or URL that carries a key or a token is refused, in any spelling: a key label (`c_serv_`,
-`c_acct_`, `whsec_`) anywhere in it, the subprotocol form `api-key.<key>`, or a parameter whose name is or ends in
-`api-key`, `api_key`, `apiKey` or `token` (such as `x-api-key` or `access_token`), in any case, also percent-encoded or
-split by a tab or line break; pass it as `api_key` or `session_token`, which go in a header. An http:// or ws://
-endpoint is refused unless its host is loopback (localhost, 127.0.0.0/8 or [::1]), so a plain-http endpoint on a LAN
-host no longer works: use https or wss. The check reads the URL only. A proxy set in the environment (`HTTP_PROXY`,
-`HTTPS_PROXY`) carries even a loopback request unless `NO_PROXY` names the host, and an `http_client` you pass in brings
-its own proxies, redirects and transport: both are outside it.
+250 ms of jitter, and tries at most 4 times unless the published row says otherwise; a 500, 502, 503 or 504 on a read is retried (a 504 once), except
+a 502 `response too large`, a 504 `upstream_slow` and the 503s that say no quote service stands behind the endpoint
+(`quote upstream not configured`, `swap upstream not configured`, `quote plane upstream not configured`). A hint over
+`max_hint_ms` (30 s by default) is not waited for: the error comes back at once with it in `retry_after_ms`.
+`send_transaction`, 401, 402 (credits exhausted), 403, bad params (apart from `get_transactions_for_address`'s `-32602`
+"the walk read no history", which is retried), unknown methods and every answer marked `retryable: false` are never
+retried. `Carbium(retry=False)` turns retries off; `max_attempts` lowers the attempt count. The account, DCA and token
+clients never retry: they hand back `retryable` and `retry_after_ms` (an account 429 is retryable when it carries
+`Retry-After`; the sign-up registration cap carries none and is not retried sooner). Keys, session tokens and webhook
+secrets never appear in error messages, data, reprs or logs. An endpoint or URL that carries a key or a token is
+refused, in any spelling: a key label (`c_serv_`, `c_acct_`, `whsec_`) anywhere in it, the subprotocol form
+`api-key.<key>`, or a parameter whose name is or ends in `api-key`, `api_key`, `apiKey` or `token` (such as `x-api-key`
+or `access_token`), in any case, also percent-encoded or split by a tab or line break; pass it as `api_key` or
+`session_token`, which go in a header. An http:// or ws:// endpoint is refused unless its host is loopback (localhost,
+127.0.0.0/8 or [::1]), so a plain-http endpoint on a LAN host no longer works: use https or wss. The check reads the URL
+only. A proxy set in the environment (`HTTP_PROXY`, `HTTPS_PROXY`) carries even a loopback request unless `NO_PROXY`
+names the host, and an `http_client` you pass in brings its own proxies, redirects and transport: both are outside it.
 
 ## WebSocket subscriptions (asyncio)
 
@@ -158,12 +161,13 @@ All nine served subscriptions have a call (`account_subscribe`, `program_subscri
 `signature_subscribe`, `slot_subscribe`, `root_subscribe`, `slots_updates_subscribe`, `block_subscribe`,
 `price_subscribe`). `price_subscribe` pushes the prices table as it changes (it needs the quote module, a quote plan
 with price streams and a key with the QUOTE scope, -32001 otherwise): first the table, or the 1 to 1,000 mints you name
-(`mints=None` for all of it), with its header, then the changed rows only; about once a minute a notification carries the
-header again, and after a reconnect the stream starts again with a snapshot that replaces your table. The key
-travels in the `x-api-key` header, never in the address. The client follows the server's close codes: it reconnects
-and binds every live subscription again after 1013, 1012, 1001 and network drops, reconnects once after 1008
-`credits_exhausted`, and stops with `on_fatal` on a key refusal (close 1008 `key_…`, or a handshake refused with 401
-or 403); a handshake refused with 429 waits its `Retry-After`. Nothing is replayed by the
+(`mints=None` for all of it), with its header, then the changed rows only; about once a minute a notification carries
+the header again, and after a reconnect the stream starts again with a snapshot that replaces your table. The key
+travels in the `x-api-key` header, never in the address. The client follows the server's close codes: it reconnects and
+binds every live subscription again after 1013, 1012, 1001 and network drops, reconnects once after 1008
+`credits_exhausted`, and stops with `on_fatal` on a key refusal (close 1008 `key_…`, or a handshake refused with 401 or
+403), except a first handshake refused because the plan term ended: the account moves to Free within about a minute, so
+it waits a minute and tries once more; a handshake refused with 429 waits its `Retry-After`. Nothing is replayed by the
 server after a disconnect: `on_reseed` fires after every reconnect so you re-read what you may have missed
 (`info["gap"]` is true after `stream_gap_reseed_required`). `signature_subscribe` fires once; after a reconnect, check
 `getSignatureStatuses`.
@@ -196,16 +200,16 @@ Filters use the proto field names (`accounts`, `slots`, `transactions`, `transac
 `subscribe_with_reconnect` puts the whole filter set in the first message (a filter change needs a new stream), pings
 every 10 s, retries with the published waits, re-seeds through `on_reseed` on `OUT_OF_RANGE`, and resumes from the last
 slot when the retained floor allows (a resume can replay a slot you already saw: dedupe on `(slot, signature)`); when it
-cannot resume (confirmed or finalized commitment, no slot seen yet, or a floor past the last slot or one that cannot be
-read), it re-seeds through `on_reseed` before it goes live. It stops on a key, plan, argument or credits refusal and
-raises it from `live.done`. Fields the service refuses (`token_accounts`, cuckoo filters, `include_update_parent`,
-`block_footer`) and a bare transaction filter are caught before any call. The seven unary calls (`get_slot`,
-`get_block_height`, `get_latest_blockhash`, `is_blockhash_valid`, `get_version`, `ping`, `subscribe_replay_info`) are on
-the same object. `on_update` is called, never awaited, and must not block (a reader that takes no frame for 10 s is
-cut): a coroutine function is refused, so hand slow work to your own task or queue. An exception from a handler stops
-the stream and is raised from `live.done`. The key travels as `x-token` metadata; gRPC's own `GRPC_TRACE` logging prints
-metadata, so leave it off while a key is in use. The generated messages come from the upstream Yellowstone protos
-(Apache-2.0): see `carbium/_geyser/NOTICE`.
+cannot resume (confirmed or finalized commitment, no slot seen yet, a floor past the last slot or one that cannot be
+read, or no floor at all: nothing retained to replay), it re-seeds through `on_reseed` before it goes live. It stops on
+a key, plan, argument or credits refusal and raises it from `live.done`. Fields the service refuses (`token_accounts`,
+cuckoo filters, `include_update_parent`, `block_footer`) and a bare transaction filter are caught before any call. The
+seven unary calls (`get_slot`, `get_block_height`, `get_latest_blockhash`, `is_blockhash_valid`, `get_version`, `ping`,
+`subscribe_replay_info`) are on the same object. `on_update` is called, never awaited, and must not block (a reader that
+takes no frame for 10 s is cut): a coroutine function is refused, so hand slow work to your own task or queue. An
+exception from a handler stops the stream and is raised from `live.done`. The key travels as `x-token` metadata; gRPC's
+own `GRPC_TRACE` logging prints metadata, so leave it off while a key is in use. The generated messages come from the
+upstream Yellowstone protos (Apache-2.0): see `carbium/_geyser/NOTICE`.
 
 ## Webhooks
 

@@ -96,7 +96,7 @@ class FakeSocketServer:
     """A planted WebSocket server: acknowledges each subscribe with a rising id (from 100), records frames and
     handshakes, and can refuse handshakes, close every socket with a code, or send a notification."""
 
-    def __init__(self, refuse: tuple[int, dict] | None = None, refuse_first: int | None = None, ack_delay: float = 0, refuse_numbers: set[int] | None = None,
+    def __init__(self, refuse: tuple[int, dict] | tuple[int, dict, str] | None = None, refuse_first: int | None = None, ack_delay: float = 0, refuse_numbers: set[int] | None = None,
                  with_ack: tuple[str, object] | None = None, with_ack_on: set[int] | None = None, refuse_binds: int = 0, bind_error: dict | None = None) -> None:
         """with_ack: a (method, result) notification written in the same write as each subscribe's acknowledgement, on
         the connections numbered in with_ack_on (all when None)."""
@@ -126,7 +126,7 @@ class FakeSocketServer:
         self.handshakes.append(request)
         number = len(self.handshakes)
         if self.refuse and (self.refuse_first is None or number <= self.refuse_first) and (self.refuse_numbers is None or number in self.refuse_numbers):
-            response = connection.respond(self.refuse[0], "refused\n")
+            response = connection.respond(self.refuse[0], self.refuse[2] if len(self.refuse) > 2 else "refused\n")
             for key, value in self.refuse[1].items():
                 response.headers[key] = value
             return response

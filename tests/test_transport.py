@@ -116,10 +116,10 @@ def test_version_one_transactions_are_asked_for_unless_the_caller_chose(planted)
     assert sent[2] == ["sig", {"maxSupportedTransactionVersion": 0}]
 
 
-def test_a_busy_index_is_tried_six_times_and_the_caller_can_only_lower_that(planted):
-    planted.answer(429, err(-32010, "index busy", "CHOT_INDEX_UNAVAILABLE"), times=8)
+def test_a_busy_index_is_tried_at_most_4_times_as_every_429_and_the_caller_can_only_lower_that(planted):
+    planted.answer(429, err(-32010, "index busy", "CHOT_INDEX_UNAVAILABLE"), times=6)
     failure(client(planted).get_slot)
-    assert len(planted.requests) == 6
+    assert len(planted.requests) == 4
     planted.requests.clear()
     failure(client(planted, max_attempts=2).get_slot)
     assert len(planted.requests) == 2
@@ -138,12 +138,42 @@ def test_a_timeout_is_a_network_error_with_no_answer_tried_4_times_and_keeps_its
     assert e.__cause__ is not None and "timeout" in e.__cause__.type_name.lower()
 
 
-def test_503_quote_upstream_not_configured_is_sent_once_and_compat_verbs_matches_only_its_own_message(planted):
-    planted.answer(503, err(-32011, "quote upstream not configured"))
-    assert (failure(client(planted).get_slot).http_status, len(planted.requests)) == (503, 1)
-    from carbium.retry import STANDARD, decide_retry
-    assert decide_retry(method="getSlot", status=503, message="compat verbs not initialised").max_attempts == 3
-    assert decide_retry(method="getSlot", status=503, message="compat verbs not initialised yet") == STANDARD
+def test_the_three_503_not_configured_answers_are_sent_once_and_another_quote_upstream_503_is_retried(planted):
+    for message in ("quote upstream not configured", "swap upstream not configured", "quote plane upstream not configured"):
+        planted.requests.clear(), planted.script.clear()
+        planted.answer(503, err(-32011, message))
+        assert (failure(client(planted).get_slot).http_status, len(planted.requests)) == (503, 1), message
+    planted.requests.clear(), planted.script.clear()
+    planted.answer(503, err(-32011, "quote upstream stale")).answer(200, ok(1))
+    assert client(planted).get_slot() == 1 and len(planted.requests) == 2
+
+
+def test_the_guides_at_most_4_rows_compat_verbs_and_the_internal_error_ones_are_tried_4_times_another_message_once(planted):
+    for status, error in ((503, err(-32011, "compat verbs not initialised")), (200, err(-32603, "Internal error")),
+                          (200, err(-32603, "das upstream refused the request"))):
+        planted.requests.clear(), planted.script.clear()
+        planted.answer(status, error, times=4)
+        assert (failure(client(planted).get_slot).retryable, len(planted.requests)) == (True, 4), error
+    planted.requests.clear(), planted.script.clear()
+    planted.answer(200, err(-32603, "boom"))
+    failure(client(planted).get_slot)
+    assert len(planted.requests) == 1
+
+
+def test_upstream_rpc_unavailable_waits_its_retry_after_then_the_standard_backoff(planted):
+    planted.answer(503, err(-32011, "upstream RPC unavailable, retry later"), {"Retry-After": "2"})
+    planted.answer(503, err(-32011, "upstream RPC unavailable, retry later")).answer(200, ok(7))
+    assert client(planted).get_slot() == 7 and len(planted.requests) == 3
+    assert 2000 <= planted.gaps_ms[0] < 2600 and 500 <= planted.gaps_ms[1] < 1000, planted.gaps_ms
+
+
+def test_a_500_on_a_read_is_retried_and_a_500_on_a_send_is_not(planted):
+    planted.answer(500, err(-32603, "Internal error")).answer(200, ok(5))
+    assert client(planted).get_slot() == 5 and len(planted.requests) == 2
+    planted.requests.clear()
+    planted.answer(500, err(-32603, "Internal error"))
+    e = failure(lambda: client(planted).send_transaction("AA=="))
+    assert (len(planted.requests), e.http_status) == (1, 500)
 
 
 def test_an_answer_that_is_not_json_rpc_is_an_upstream_error(planted):

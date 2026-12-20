@@ -1,6 +1,7 @@
 """The account API on carbium.sh: CarbiumAccount (blocking) and AsyncCarbiumAccount. Every operation of the API's
 description is a typed call, generated in _account_gen.py; this file holds the credential and error rules. Nothing is
-retried here: a create is not safe to repeat, so a 429 or 503 comes back with retry_after_ms for the caller."""
+retried here: a create is not safe to repeat. A 503, or a 429 with its Retry-After in retry_after_ms, comes back
+retryable for the caller (back off, then retry); a 429 with no retry hint, such as the sign-up registration cap, does not."""
 from __future__ import annotations
 
 import re
@@ -53,13 +54,14 @@ class _AccountCore:
         body = answer.json if isinstance(answer.json, dict) else {}
         code = body.get("error") if isinstance(body.get("error"), str) else None
         message = body.get("message") if isinstance(body.get("message"), str) else answer.text.strip()[:200] or f"HTTP {answer.status}"
+        hint = server_hint_ms(answer.headers)
         raise CarbiumError(
             "account",
             message,
             http_status=answer.status,
             code=code,
-            retryable=answer.status == 503,
-            retry_after_ms=server_hint_ms(answer.headers),
+            retryable=answer.status == 503 or (answer.status == 429 and hint is not None),
+            retry_after_ms=hint,
             request_id=answer.headers.get("x-request-id"),
             method=x.method,
             data=body or None,

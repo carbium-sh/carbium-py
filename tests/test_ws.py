@@ -160,6 +160,26 @@ def test_a_refused_handshake_is_fatal_at_once_with_its_status():
     run(main)
 
 
+def test_a_first_handshake_refused_because_the_plan_term_ended_waits_and_tries_once_more_a_second_is_fatal(monkeypatch):
+    """websocket.md: after "the plan term ended" the account moves to Free within about a minute and the key works then;
+    the wait is shortened here through its module constant. Every other key refusal stays final."""
+    import carbium.ws
+    monkeypatch.setattr(carbium.ws, "_TERM_ENDED_WAIT_MS", 400)
+    body = json.dumps({"jsonrpc": "2.0", "error": {"code": -32001, "message": "api key suspended: the plan term ended; renew on the dashboard"}})
+
+    async def main():
+        async with FakeSocketServer(refuse=(401, {}, body)) as f:
+            fatal = []
+            socket = CarbiumSocket(KEY, url=f.url, _random=lambda: 0, on_fatal=fatal.append)
+            start = time.monotonic()
+            with pytest.raises(CarbiumError) as caught:
+                await socket.slot_subscribe(lambda n: None).ready
+            assert (caught.value.kind, caught.value.http_status, len(f.handshakes), len(fatal)) == ("auth", 401, 2, 1)
+            assert time.monotonic() - start >= 0.4
+
+    run(main)
+
+
 def test_a_429_handshake_waits_for_retry_after_and_is_never_taken_for_a_key_refusal():
     async def main():
         async with FakeSocketServer(refuse=(429, {"Retry-After": "1"}), refuse_first=3) as f:
