@@ -8,6 +8,7 @@ import json
 import random
 import re
 import time
+from dataclasses import dataclass, field
 from typing import Any, Awaitable, Callable, Sequence
 
 import httpx
@@ -16,7 +17,7 @@ from ._gen import METHODS
 from ._version import __version__
 from ._http import checked_url
 from .errors import CarbiumError, Cause, Secret
-from .retry import decide_retry, server_hint_ms, wait_ms
+from .retry import Plan, decide_retry, server_hint_ms, wait_ms
 
 DEFAULT_ENDPOINT = "https://services.carbium.sh"
 MAX_BODY_BYTES = 51200
@@ -76,6 +77,17 @@ def _skips_preflight(params: Any) -> bool:
     config = params[1] if isinstance(params, (list, tuple)) and len(params) > 1 else None
     return isinstance(config, dict) and config.get("skipPreflight") is True
 
+
+@dataclass
+class _Batch:
+    """One batch under way: every call, the calls the next body holds, and each call's last answer with its headers."""
+
+    calls: list[dict[str, Any]]
+    due: list[dict[str, Any]]
+    body: bytes
+    answers: dict[int, tuple[dict[str, Any] | None, dict[str, Any]]] = field(default_factory=dict)
+
+
 class _Core:
     """Everything but the I/O: builds bodies, reads answers and decides what one attempt leads to."""
 
@@ -121,7 +133,7 @@ class _Core:
             call["params"] = params
         return call
 
-    def _batch_body(self, calls: Sequence[Call]) -> tuple[bytes, list[int]]:
+    def _batch_body(self, calls: Sequence[Call]) -> _Batch:
         """One batch body, after the checks the service would make: size, served names, and which methods may share a batch."""
         if not 1 <= len(calls) <= MAX_BATCH:
             raise CarbiumError("request", f"a batch holds 1 to {MAX_BATCH} calls, not {len(calls)}")
@@ -143,7 +155,7 @@ class _Core:
         if blocks > MAX_GET_BLOCK_PER_BATCH:
             raise CarbiumError("request", f"a batch holds at most {MAX_GET_BLOCK_PER_BATCH} getBlock calls, not {blocks}")
         payload = [self._one(method, params) for method, params in calls]
-        return self._encode(payload), [call["id"] for call in payload]
+        return _Batch(payload, payload, self._encode(payload))
 
     def _error(self, status: int, error: dict[str, Any] | None, *, method: str | None, fallback: str = "", **more: Any) -> CarbiumError:
         data = error.get("data") if error else None
@@ -152,6 +164,13 @@ class _Core:
         kind = more.pop("kind", None) or _kind(status, code, reason)
         message = (error or {}).get("message") or fallback or f"HTTP {status}"
         return CarbiumError(kind, str(message), http_status=status, code=code, reason=reason, method=method, data=data, **more)
+
+    def _wait(self, plan: Plan | None, attempt: int, hint: int | None) -> float | None:
+        """The milliseconds before the next try, or None when there is none: no plan, the last attempt, or a hint over the cap."""
+        if plan is None or not self.retry or (hint is not None and hint > self.max_hint_ms):
+            return None
+        limit = plan.max_attempts if self.max_attempts is None else min(plan.max_attempts, self.max_attempts)
+        return None if attempt >= limit else wait_ms(plan, attempt, hint, self._jitter())
 
     def _settle(
         self,
@@ -164,7 +183,7 @@ class _Core:
         exc: BaseException | None = None,
         timed_out: bool = False,
         min_context_slot: float | None = None,
-        batch: bool = False,
+        batch: _Batch | None = None,
     ) -> tuple[str, Any]:
         """What one attempt leads to: ("done", result) or ("wait", milliseconds). Raises once the call has failed for good."""
         headers = {str(k).lower(): v for k, v in dict(headers or {}).items()}
@@ -174,7 +193,7 @@ class _Core:
         except ValueError:
             body = None
         if status == 200 and batch and isinstance(body, list):
-            return "done", (body, headers)
+            return self._take(batch, body, headers, attempt, method)
         if status == 200 and not batch and isinstance(body, dict) and "result" in body and not body.get("error"):
             return "done", body["result"]
 
@@ -198,13 +217,8 @@ class _Core:
             data=data,
             min_context_slot=min_context_slot,
         )
-        limit = plan.max_attempts if plan else 1
-        if self.max_attempts is not None:
-            limit = min(limit, self.max_attempts)
-        if not self.retry:
-            limit = 1
-        too_long = status != 0 and hint is not None and hint > self.max_hint_ms  # 0: nothing answered, so no hint
-        if plan is None or attempt >= limit or too_long:
+        wait = self._wait(plan, attempt, hint)
+        if wait is None:
             failure = self._error(
                 status,
                 error,
@@ -216,29 +230,60 @@ class _Core:
                 request_id=request_id,
             )
             raise failure from (Cause(exc) if exc is not None else None)
-        return "wait", wait_ms(plan, attempt, hint, self._jitter())
+        return "wait", wait
 
-    def _element_error(self, error: dict[str, Any], method: str | None, headers: dict[str, Any]) -> CarbiumError:
-        """A batch element's error, with retryable, the wait and the request id worked out as for a single call."""
+    def _take(self, batch: _Batch, body: list[Any], headers: dict[str, Any], attempt: int, method: str | None) -> tuple[str, Any]:
+        """Files a batch's answers by id, then has only the elements the guide says to resend sent again; none when it holds a send."""
+        if not batch.answers:
+            self._refuse_whole(body, headers)
+        due, waits = [], []
+        for call in batch.due:
+            answer = next((a for a in reversed(body) if isinstance(a, dict) and a.get("id") == call["id"]), None)
+            error = answer.get("error") if answer else None
+            if answer is None or (not isinstance(error, dict) and "result" not in answer):  # none, or one with neither result nor error
+                batch.answers.setdefault(call["id"], (None, headers))  # after a resend the element keeps its error
+                continue
+            batch.answers[call["id"]] = (answer, headers)
+            if method == "sendTransaction" or not isinstance(error, dict) or error.get("code") != -32011:
+                continue
+            plan, _, hint = self._element_plan(error, call["method"], headers)
+            wait = self._wait(plan, attempt, hint)
+            if wait is not None:
+                due.append(call)
+                waits.append(wait)
+        if not due:
+            return "done", None
+        batch.due, batch.body = due, self._encode(due)
+        return "wait", max(waits)
+
+    def _element_plan(self, error: dict[str, Any], method: str | None, headers: dict[str, Any]) -> tuple[Plan | None, bool | None, int | None]:
+        """A batch element's retry plan, its own retryable flag and the server's wait hint."""
         data = error.get("data")
         reason = data.get("reason") if isinstance(data, dict) else None
         flagged = data.get("retryable") if isinstance(data, dict) and isinstance(data.get("retryable"), bool) else None
         plan = decide_retry(method=method, status=200, code=error.get("code"), message=str(error.get("message") or ""), reason=reason, retryable=flagged, data=data)
-        return self._error(200, error, method=method, retryable=flagged if flagged is not None else plan is not None,
-                           retry_after_ms=server_hint_ms(headers, data), request_id=headers.get("x-request-id"))
+        return plan, flagged, server_hint_ms(headers, data)
 
-    def _batch_results(self, calls: Sequence[Call], ids: list[int], answers: list[Any], headers: dict[str, Any]) -> list[dict[str, Any]]:
-        """One entry per call, in the order sent: {"ok": True, "result": ...} or {"ok": False, "error": CarbiumError}."""
+    def _element_error(self, error: dict[str, Any], method: str | None, headers: dict[str, Any]) -> CarbiumError:
+        """A batch element's error, with retryable, the wait and the request id worked out as for a single call."""
+        plan, flagged, hint = self._element_plan(error, method, headers)
+        return self._error(200, error, method=method, retryable=flagged if flagged is not None else plan is not None,
+                           retry_after_ms=hint, request_id=headers.get("x-request-id"))
+
+    def _refuse_whole(self, answers: list[Any], headers: dict[str, Any]) -> None:
+        """Raises when every element carries one and the same refusal; a history page's stays per element."""
         errors = [a["error"] for a in answers if isinstance(a, dict) and isinstance(a.get("error"), dict)]
         if answers and len(errors) == len(answers):
             reason = (errors[0].get("data") or {}).get("reason") if isinstance(errors[0].get("data"), dict) else None
             same = lambda e: e.get("code") == errors[0].get("code") and isinstance(e.get("data"), dict) and e["data"].get("reason") == reason
-            if reason and all(same(e) for e in errors):  # the service refused the batch as a whole
+            if reason and reason != "HISTORY_INDEX_UNAVAILABLE" and all(same(e) for e in errors):  # the service refused the batch as a whole
                 raise self._element_error(errors[0], None, headers)
-        by_id = {a.get("id"): a for a in answers if isinstance(a, dict)}
+
+    def _batch_results(self, batch: _Batch) -> list[dict[str, Any]]:
+        """One entry per call, in the order sent: {"ok": True, "result": ...} or {"ok": False, "error": CarbiumError}."""
         out: list[dict[str, Any]] = []
-        for (method, _), call_id in zip(calls, ids):
-            answer = by_id.get(call_id)
+        for call in batch.calls:
+            method, (answer, headers) = call["method"], batch.answers[call["id"]]
             if answer is None:
                 out.append({"ok": False, "error": self._error(200, None, method=method, kind="upstream", fallback="the batch answer has no element for this call",
                                                               request_id=headers.get("x-request-id"))})
@@ -279,10 +324,14 @@ class Transport(_Core):
         return self._send(lambda: self._exchange(method="POST", url=self.endpoint, content=body), method=method, min_context_slot=_min_context_slot(params))
 
     def batch(self, calls: Sequence[Call]) -> list[dict[str, Any]]:
-        body, ids = self._batch_body(calls)
+        batch = self._batch_body(calls)
         sends = "sendTransaction" if any(method == "sendTransaction" for method, _ in calls) else None
-        answers, headers = self._send(lambda: self._exchange(method="POST", url=self.endpoint, content=body), method=sends, batch=True)
-        return self._batch_results(calls, ids, answers, headers)
+        try:
+            self._send(lambda: self._exchange(method="POST", url=self.endpoint, content=batch.body), method=sends, batch=batch)
+        except Exception:
+            if not batch.answers:  # once the service answered, a failed resend loses nothing
+                raise
+        return self._batch_results(batch)
 
     def close(self) -> None:
         if self._owns_client:
@@ -319,10 +368,14 @@ class AsyncTransport(_Core):
         return await self._send(lambda: self._exchange(method="POST", url=self.endpoint, content=body), method=method, min_context_slot=_min_context_slot(params))
 
     async def batch(self, calls: Sequence[Call]) -> list[dict[str, Any]]:
-        body, ids = self._batch_body(calls)
+        batch = self._batch_body(calls)
         sends = "sendTransaction" if any(method == "sendTransaction" for method, _ in calls) else None
-        answers, headers = await self._send(lambda: self._exchange(method="POST", url=self.endpoint, content=body), method=sends, batch=True)
-        return self._batch_results(calls, ids, answers, headers)
+        try:
+            await self._send(lambda: self._exchange(method="POST", url=self.endpoint, content=batch.body), method=sends, batch=batch)
+        except Exception:
+            if not batch.answers:  # once the service answered, a failed resend loses nothing
+                raise
+        return self._batch_results(batch)
 
     async def aclose(self) -> None:
         if self._owns_client:

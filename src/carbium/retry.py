@@ -55,6 +55,8 @@ def decide_retry(
         return STANDARD
     if status == 504:
         return None if message.startswith("upstream_slow") else Plan(STANDARD.base_ms, STANDARD.cap_ms, 2)
+    if status == 200 and code == -32011 and reason == "HISTORY_INDEX_UNAVAILABLE":  # a batch element: it carries no hint, the guide says 1 s
+        return Plan(1000, 4000, 4)
     if status != 200 or reason:
         return None
     if code == -32602 and message.startswith("the walk read no history"):

@@ -127,6 +127,13 @@ def test_a_refusal_with_ok_false_at_http_200_may_be_tried_again_by_its_code_and_
     assert (e.message, e.retryable, e.code) == ("HTTP 503", True, None)
 
 
+@pytest.mark.parametrize("status, code", [(200, "internal"), (500, "internal"), (200, "swap_tag_not_applied"), (502, "swap_tag_not_applied")])
+def test_a_dca_failure_on_the_services_side_may_be_tried_again_at_any_status(planted, status, code):
+    planted.answer(status, {"ok": False, "err": code, "detail": "not now"})
+    e = failure(lambda: CarbiumDca(base_url=planted.url).quote({"inputMint": "a", "outputMint": "b", "amount": "5"}))
+    assert (e.kind, e.code, e.http_status, e.retryable, e.message, len(planted.requests)) == ("dca", code, status, True, "not now", 1)
+
+
 def conforms(value: Any, hint: Any) -> bool:
     """Whether a decoded answer has the shape its type names: TypedDict keys, unions, literals, lists and maps."""
     origin, args = typing.get_origin(hint), typing.get_args(hint)

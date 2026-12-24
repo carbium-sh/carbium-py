@@ -79,8 +79,8 @@ async def latest_slot() -> int:
 
 Token scans (`getTokenAccountsByOwner`, `getTokenAccountsByDelegate`) are billed by rows, 1 credit for 20 then 1 per
 row, up to 9,981 credits; `getProgramAccounts` costs 10; a `getTransactionsForAddress` walk costs 1 plus 1 per upstream
-call after the first, up to 1,025 at `limit` 1000. Name a mint, keep `limit` small, and read the method notes at
-https://carbium.sh/skill.md before running one in a loop.
+call after the first, up to 1,025 at `limit` 1000. Name a mint, keep `limit` small, and read "Scans" and "History" in
+https://carbium.sh/skill/rpc.md before running one in a loop.
 
 The integrator fee is taken in the token `integratorFee.mint` names. A token fee goes to that wallet's associated token
 account, which must already exist; a fee that cannot be paid is skipped and the swap still lands. A quote with no route
@@ -101,7 +101,7 @@ https://github.com/carbium-sh/carbium-js/blob/main/packages/sdk/src/swap-check.t
 
 Quote with `quote`. The old REST path `GET /cq1/quote` is no longer offered, and with it went `cq1_quote` (sync and
 async) and the `Cq1Quote`, `Cq1RouteStep` and `Cq1SwapInfo` types; to move off it, see "Moving off `GET /cq1/quote`" in
-https://carbium.sh/skill.md.
+https://carbium.sh/skill/quote.md.
 
 ## Errors and retries
 
@@ -118,15 +118,17 @@ Every failure is a `CarbiumError`.
 | `request_id` | `x-request-id`, to quote to support |
 | `data` | `error.data` as served |
 
-The RPC client follows the retry policy published in skill.md: it waits the larger of the server's hint
-(`retry-after-ms`, else `retryAfterMs` in the error's data, else `Retry-After`) and 250 ms doubling to 4 s, plus up to
-250 ms of jitter, and tries at most 4 times unless the published row says otherwise; a 500, 502, 503 or 504 on a read is retried (a 504 once), except
+The RPC client follows "One retry and backoff policy (all planes)" in https://carbium.sh/skill/account.md: it waits the
+larger of the server's hint (`retry-after-ms`, else `retryAfterMs` in the error's data, else `Retry-After`) and 250 ms
+doubling to 4 s, plus up to 250 ms of jitter, and tries at most 4 times unless the published row says otherwise; a 500, 502, 503 or 504 on a read is retried (a 504 once), except
 a 502 `response too large`, a 504 `upstream_slow` and the 503s that say no quote service stands behind the endpoint
 (`quote upstream not configured`, `swap upstream not configured`, `quote plane upstream not configured`). A hint over
 `max_hint_ms` (30 s by default) is not waited for: the error comes back at once with it in `retry_after_ms`.
 `send_transaction`, 401, 402 (credits exhausted), 403, bad params (apart from `get_transactions_for_address`'s `-32602`
 "the walk read no history", which is retried), unknown methods and every answer marked `retryable: false` are never
-retried. `Carbium(retry=False)` turns retries off; `max_attempts` lowers the attempt count. The account, DCA and token
+retried. In a batch only the elements refused with `HISTORY_INDEX_UNAVAILABLE` or `das upstream timed out` are sent again,
+under the same limits and never when the batch holds a `sendTransaction`; what still fails comes back as that element's
+own error. `Carbium(retry=False)` turns retries off; `max_attempts` lowers the attempt count. The account, DCA and token
 clients never retry: they hand back `retryable` and `retry_after_ms` (an account 429 is retryable when it carries
 `Retry-After`; the sign-up registration cap carries none and is not retried sooner). Keys, session tokens and webhook
 secrets never appear in error messages, data, reprs or logs. An endpoint or URL that carries a key or a token is
@@ -264,8 +266,9 @@ sent = dca.send({"txn_base64": signed_base64})
 
 Reads: `quote`, `positions`, `history`, `position`, `health`. Builders: `open`, `update`, `withdraw`, `close`. `send`
 relays bytes the owner signed, once. An answer with `ok: false` is an error even at HTTP 200, and the codes
-`rate_limited`, `rate_limited_open`, `rpc_unavailable`, `quote_unavailable` and `door_busy` may be tried again at any
-status. Errors are kind `dca` with the API's `err` string as `code`.
+`rate_limited`, `rate_limited_open`, `rpc_unavailable`, `quote_unavailable`, `door_busy`, `internal` and
+`swap_tag_not_applied` may be tried again at any status; after `internal` or `dca_unavailable` from `send`, read the
+position before sending again. Errors are kind `dca` with the API's `err` string as `code`.
 
 ## Token API
 

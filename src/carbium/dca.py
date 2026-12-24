@@ -15,7 +15,7 @@ from .retry import server_hint_ms
 
 DEFAULT_BASE_URL = "https://dex.carbium.io/api/dca"
 _RETRYABLE = {429, 502, 503, 504}
-_RETRYABLE_CODES = {"rate_limited", "rate_limited_open", "rpc_unavailable", "quote_unavailable", "door_busy"}  # a refusal can arrive with HTTP 200 and ok: false
+_RETRYABLE_CODES = {"rate_limited", "rate_limited_open", "rpc_unavailable", "quote_unavailable", "door_busy", "internal", "swap_tag_not_applied"}  # a refusal can arrive with HTTP 200 and ok: false
 
 U64: TypeAlias = str | int  # a u64: a decimal string or an int; an int past 2^53 is sent as a decimal string
 DcaFrequency: TypeAlias = Literal["hourly", "daily", "weekly", "biweekly", "monthly"]
@@ -352,7 +352,8 @@ class CarbiumDca(_DcaCore):
         return self._run(self._build("close", request))
 
     def send(self, request: DcaSendRequest) -> DcaSent:
-        """POST /send: relays a transaction this API built once the owner's wallet signed it. Sent once, never again."""
+        """POST /send: relays a transaction this API built once the owner's wallet signed it. Sent once, never again.
+        After `internal` or `dca_unavailable`, read the position before sending again."""
         return self._run(self._send(request))
 
     def __enter__(self) -> "CarbiumDca":

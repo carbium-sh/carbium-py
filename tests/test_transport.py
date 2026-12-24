@@ -14,6 +14,7 @@ import traceback
 import pytest
 
 from carbium import AsyncCarbium, Carbium, CarbiumAccount, CarbiumDca, CarbiumError, CarbiumSocket, CarbiumTokens, redact
+from carbium.retry import Plan, decide_retry
 
 from conftest import err, ok
 
@@ -350,6 +351,151 @@ def test_batch_errors_carry_retryable_the_wait_and_the_request_id(planted):
     assert (whole.retryable, whole.request_id, whole.reason) == (False, "rid-2", "SCAN_NOT_BATCHABLE")
 
 
+PAGE = ("getSignaturesForAddress", ["a"])
+ASSET = ("getAsset", {"id": "x"})
+
+
+def history(id, **data) -> dict:
+    return err(-32011, "address history index temporarily unavailable, retry", "HISTORY_INDEX_UNAVAILABLE", id=id, **{"retryable": True, **data})
+
+
+def das_timeout(id) -> dict:
+    return err(-32011, "das upstream timed out", id=id)
+
+
+def sent_ids(planted) -> list[list[int]]:
+    return [[call["id"] for call in r["json"]] for r in planted.requests]
+
+
+def run_batch(kind: str, planted, calls) -> list[dict]:
+    if kind == "sync":
+        return client(planted).batch(calls)
+
+    async def run():
+        async with AsyncCarbium(KEY, endpoint=planted.url, _jitter=lambda: 0) as c:
+            return await c.batch(calls)
+
+    return asyncio.run(run())
+
+
+@pytest.fixture
+def waits(monkeypatch) -> list[float]:
+    """The waits of a sync client in milliseconds, recorded and not slept."""
+    waited: list[float] = []
+    monkeypatch.setattr("carbium.transport.time.sleep", lambda seconds: waited.append(seconds * 1000))
+    return waited
+
+
+@pytest.mark.parametrize("kind", ["sync", "async"])
+def test_a_batchs_refused_history_page_is_sent_again_alone_and_the_results_keep_their_order(planted, kind):
+    planted.answer(200, [ok("height", id=3), history(2), ok("slot", id=1)]).answer(200, [ok("page", id=2)])
+    out = run_batch(kind, planted, [("getSlot", []), PAGE, ("getBlockHeight", [])])
+    assert out == [{"ok": True, "result": "slot"}, {"ok": True, "result": "page"}, {"ok": True, "result": "height"}]
+    assert planted.requests[1]["json"] == [planted.requests[0]["json"][1]] and len(planted.requests) == 2
+    assert 1000 <= planted.gaps_ms[0] < 1600
+
+
+@pytest.mark.parametrize("kind", ["sync", "async"])
+@pytest.mark.parametrize("late", [[2], [2, 3]])
+def test_a_das_batchs_timed_out_calls_are_sent_again_without_the_others(planted, kind, late):
+    planted.answer(200, [das_timeout(i) if i in late else ok(i, id=i) for i in (1, 2, 3)]).answer(200, [ok(i, id=i) for i in reversed(late)])
+    assert run_batch(kind, planted, [ASSET] * 3) == [{"ok": True, "result": i} for i in (1, 2, 3)]
+    assert sent_ids(planted) == [[1, 2, 3], late]
+    assert 250 <= planted.gaps_ms[0] < 850
+
+
+@pytest.mark.parametrize("pages", [1, 2])
+@pytest.mark.parametrize("options, expect", [({}, [1000, 2000, 4000]), ({"max_attempts": 2}, [1000]), ({"retry": False}, [])])
+def test_a_batch_of_history_pages_that_never_clear_gives_each_its_own_error(planted, waits, pages, options, expect):
+    planted.answer(200, [history(i + 1) for i in range(pages)])
+    out = client(planted, **options).batch([PAGE] * pages)
+    assert waits == expect and sent_ids(planted) == [list(range(1, pages + 1))] * (len(expect) + 1)
+    assert [(e["error"].code, e["error"].reason, e["error"].method, e["error"].retryable) for e in out] == [
+        (-32011, "HISTORY_INDEX_UNAVAILABLE", "getSignaturesForAddress", True)] * pages
+    assert {e["error"].request_id for e in out} == {f"rid-{len(expect) + 1}"}  # its last answer's
+
+
+@pytest.mark.parametrize("status", [429, 503])
+def test_one_attempt_count_covers_a_batch_and_what_it_sends_again(planted, waits, status):
+    planted.answer(status, err(-32005, "slow down", "RATE_LIMITED")).answer(200, [ok(7, id=1), history(2)]).answer(200, [history(2)])
+    out = client(planted).batch([("getSlot", []), PAGE])
+    assert sent_ids(planted) == [[1, 2], [1, 2], [2], [2]] and waits == [250, 2000, 4000]
+    assert out[0] == {"ok": True, "result": 7} and out[1]["error"].reason == "HISTORY_INDEX_UNAVAILABLE"
+
+
+@pytest.mark.parametrize("status, body, requests", [
+    (402, err(-32002, "credits exhausted", "CREDITS_EXHAUSTED", retryable=False), 2),
+    (503, err(-32011, "upstream down"), 4),
+    (200, {"not": "json-rpc"}, 2),
+    (200, err(-32601, "method not found"), 2),
+    (200, [], 2),
+    (200, [{"jsonrpc": "2.0", "id": 2}], 2),  # neither result nor error
+    (200, [err(-32600, "batch too large", "BATCH_TOO_LARGE", id=None)], 2),
+    (200, [{**ok("stray"), "id": [2]}, ok("stray", id=1)], 2),  # an id no call has, and one already answered
+])
+@pytest.mark.parametrize("kind", ["sync", "async"])
+def test_a_failed_resend_loses_no_answer_and_leaves_the_element_its_own_error(planted, waits, kind, status, body, requests):
+    planted.answer(200, [ok(7, id=1), history(2)]).answer(status, body)
+    out = run_batch(kind, planted, [("getSlot", []), PAGE])
+    assert sent_ids(planted) == [[1, 2]] + [[2]] * (requests - 1)
+    assert out[0] == {"ok": True, "result": 7}
+    assert (out[1]["error"].code, out[1]["error"].reason, out[1]["error"].request_id) == (-32011, "HISTORY_INDEX_UNAVAILABLE", "rid-1")
+
+
+def test_a_client_closed_while_a_batch_waits_still_returns_the_answers_it_holds(planted, monkeypatch):
+    planted.answer(200, [ok(7, id=1), history(2)])
+    c = client(planted)
+    monkeypatch.setattr("carbium.transport.time.sleep", lambda seconds: c.close())
+    out = c.batch([("getSlot", []), PAGE])
+    assert out[0] == {"ok": True, "result": 7} and out[1]["error"].code == -32011 and len(planted.requests) == 1
+
+
+def test_cancelling_an_async_batch_while_it_waits_cancels_it(planted):
+    planted.answer(200, [ok(7, id=1), history(2)])
+
+    async def run():
+        async with AsyncCarbium(KEY, endpoint=planted.url, _jitter=lambda: 0) as c:
+            task = asyncio.create_task(c.batch([("getSlot", []), PAGE]))
+            await asyncio.sleep(0.5)  # answered, and inside the 1 s wait
+            task.cancel()
+            await task
+
+    with pytest.raises(asyncio.CancelledError):
+        asyncio.run(run())
+    assert len(planted.requests) == 1
+
+
+def test_only_the_two_elements_the_guide_names_are_ever_sent_again(planted, waits):
+    others = [err(-32005, "busy", id=2), err(-32602, "invalid params", id=3), err(-32011, "upstream down", id=4), history(5, retryable=False)]
+    planted.answer(200, [history(1), *others]).answer(200, [ok("page", id=1)])
+    out = client(planted).batch([PAGE, ("getSlot", []), ("getBalance", ["x"]), ("getHealth", []), PAGE])
+    assert sent_ids(planted) == [[1, 2, 3, 4, 5], [1]] and out[0] == {"ok": True, "result": "page"}
+    assert [e["error"].code for e in out[1:]] == [-32005, -32602, -32011, -32011]
+
+
+@pytest.mark.parametrize("kind", ["sync", "async"])
+@pytest.mark.parametrize("send", [1, 2])
+def test_a_batch_holding_a_send_is_never_sent_again_and_returns_its_signature_at_once(planted, waits, kind, send):
+    planted.answer(200, [ok("signature", id=send), history(3 - send)])
+    calls = [("sendTransaction", ["AA=="]), PAGE]
+    out = run_batch(kind, planted, calls if send == 1 else calls[::-1])
+    assert (len(planted.requests), waits) == (1, []) and out[send - 1] == {"ok": True, "result": "signature"}
+    assert out[2 - send]["error"].retryable is True
+
+
+def test_a_batch_element_whose_hint_is_over_the_cap_is_not_waited_for(planted, waits):
+    planted.answer(200, [ok(7, id=1), history(2)], {"Retry-After": "60"})
+    out = client(planted).batch([("getSlot", []), PAGE])
+    assert (len(planted.requests), waits, out[1]["error"].retry_after_ms) == (1, [], 60000)
+
+
+def test_the_retry_table_has_a_row_for_a_refused_history_page_in_a_batch():
+    row = {"method": "getSignaturesForAddress", "status": 200, "code": -32011, "reason": "HISTORY_INDEX_UNAVAILABLE"}
+    assert decide_retry(**row) == Plan(1000, 4000, 4)
+    assert decide_retry(**row, retryable=False) is None and decide_retry(**{**row, "method": "sendTransaction"}) is None
+    assert decide_retry(**{**row, "reason": "ANOTHER"}) is None and decide_retry(**{**row, "code": -32010}) is None
+
+
 def test_an_error_survives_pickle_and_copy_with_every_field():
     e = CarbiumError("rate_limit", "slow down", http_status=429, code=-32005, reason="RATE_LIMITED", retryable=True, retry_after_ms=300,
                      request_id="rid-9", method="getSlot", data={"echo": [1, {"a": None}]})
@@ -410,9 +556,11 @@ def test_a_429_marked_not_retryable_is_sent_once(planted):
     assert (len(planted.requests), e.kind, e.retryable) == (1, "rate_limit", False)
 
 
-def test_a_batch_holding_send_transaction_is_sent_once_on_a_429(planted):
+@pytest.mark.parametrize("kind", ["sync", "async"])
+@pytest.mark.parametrize("calls", [[("sendTransaction", ["AA=="]), ("getSlot", [])], [("getSlot", []), ("sendTransaction", ["AA=="])]])
+def test_a_batch_holding_send_transaction_is_sent_once_on_a_429(planted, kind, calls):
     planted.answer(429, err(-32005, "rate limit exceeded", "RATE_LIMITED"), times=3)
-    e = failure(lambda: client(planted).batch([("sendTransaction", ["AA=="]), ("getSlot", [])]))
+    e = failure(lambda: run_batch(kind, planted, calls))
     assert (len(planted.requests), e.kind) == (1, "rate_limit")
 
 
