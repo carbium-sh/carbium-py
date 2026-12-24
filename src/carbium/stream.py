@@ -8,6 +8,7 @@ import asyncio
 import inspect
 import random
 import re
+from time import monotonic
 from typing import Any, Callable, NamedTuple
 
 from ._http import checked
@@ -273,7 +274,9 @@ class CarbiumStream:
         can_resume = not base.HasField("commitment") or base.commitment == self._pb.PROCESSED
         last_slot = base.from_slot if base.HasField("from_slot") else None
         request, backoff, attempt = base, 2.0, 0
+        gaps = 0  # in a row, on streams that ran for less than 30 s
         while not live._stopped.is_set():
+            opened = monotonic()
             error, failed, got_data, pinger = None, None, False, None
             call = self._stub.Subscribe(metadata=self._metadata())
             try:
@@ -314,15 +317,19 @@ class CarbiumStream:
             if got_data:
                 backoff, attempt = 2.0, 0
             attempt += 1
-            if info.action == "reseed":  # a gap: reload over RPC, then subscribe again live, at once
+            gaps = (0 if monotonic() - opened >= 30 else gaps) + (info.action == "reseed")
+            if info.action != "reseed" or gaps > 1:
+                delay = max(info.retry_after_ms / 1000, backoff) + rnd()
+                backoff = _next_backoff(backoff)
+                on_status({"type": "retry", "error": failure, "delay": delay, "attempt": attempt})
+                await asyncio.sleep(delay)  # close() cancels the task, so the wait ends at once
+            # A gap: reload over RPC, then subscribe again live. One does so at once; the next in a row first waits as a
+            # retry does, so the state is read right before going live.
+            if info.action == "reseed":
                 on_status({"type": "reseed", "error": failure, "last_slot": last_slot})
                 await _call(on_reseed, {"last_slot": last_slot})
                 request = _without_from_slot(base)
                 continue
-            delay = max(info.retry_after_ms / 1000, backoff) + rnd()
-            backoff = _next_backoff(backoff)
-            on_status({"type": "retry", "error": failure, "delay": delay, "attempt": attempt})
-            await asyncio.sleep(delay)  # close() cancels the task, so the wait ends at once
             request = _without_from_slot(base)
             # A stream that ended may have a gap (skill.md): resume from the last slot while the replay still holds it,
             # else re-seed before going live: at confirmed or finalized, before any slot, with a floor that cannot be read,

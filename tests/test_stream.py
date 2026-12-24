@@ -212,6 +212,66 @@ def test_out_of_range_reseeds_with_the_last_slot_and_subscribes_again_live_at_on
     run(main)
 
 
+def named(event) -> str:
+    return f"wait {event['delay']:g}" if event["type"] == "retry" else event["type"]
+
+
+@pytest.mark.parametrize("updates", [0, 1])
+def test_a_gap_answered_again_and_again_waits_as_a_retry_after_the_first_and_reads_the_state_after_the_wait(updates):
+    """It subscribed as fast as the server answered. With one update between the gaps too: each start is charged."""
+    async def main():
+        fake = Fake([script(*[slot(500)] * updates, then=("OUT_OF_RANGE", "gap: re-seed required"))] * 20_000)
+        async with Served(fake) as stream:
+            events = []
+            live = stream.subscribe_with_reconnect(SLOTS, lambda u: None, on_reseed=lambda _: events.append("read"),
+                                                   on_status=lambda e: events.append(named(e)), _random=lambda: 0)
+            await asyncio.sleep(4)
+            live.close()
+            await live.done
+        assert len(fake.opened) <= (4 if updates else 3), f"{len(fake.opened)} subscribes in 4 s"
+        assert events[:9] == ["connected", "reseed", "read", "connected", "wait 2", "reseed", "read", "connected",
+                              "wait 2" if updates else "wait 4"]
+
+    run(main)
+
+
+def test_a_retry_between_two_gaps_keeps_the_count_and_a_close_from_its_retry_status_ends_the_stream_there():
+    async def main():
+        gap = ("OUT_OF_RANGE", "gap: re-seed required")
+        fake = Fake([script(then=gap), script(then=("UNAVAILABLE", "server shutting down, reconnect")), script(then=gap)])
+        async with Served(fake) as stream:
+            events = []
+
+            def on_status(event):
+                events.append(named(event))
+                if events[-1] == "wait 4":
+                    live.close()
+
+            live = stream.subscribe_with_reconnect(SLOTS, lambda u: None, on_reseed=lambda _: events.append("read"),
+                                                   on_status=on_status, _random=lambda: 0)
+            await asyncio.wait_for(live.done, 5)
+            await asyncio.sleep(0.2)
+        assert events[:9] == ["connected", "reseed", "read", "connected", "wait 2", "reseed", "read", "connected", "wait 4"]
+        assert not {"reseed", "read", "connected"} & set(events[9:]) and len(fake.opened) == 3
+
+    run(main)
+
+
+def test_a_gap_after_a_stream_that_ran_for_30_s_subscribes_again_at_once_however_many_came_before(monkeypatch):
+    clock = iter(range(0, 10**9, 31))
+    monkeypatch.setattr(carbium.stream, "monotonic", lambda: next(clock), raising=False)
+
+    async def main():
+        fake = Fake([script(then=("OUT_OF_RANGE", "gap: re-seed required"))] * 3)
+        async with Served(fake) as stream:
+            live = stream.subscribe_with_reconnect(SLOTS, lambda u: None, _random=lambda: 0)
+            await until(lambda: len(fake.opened) == 4, 1.5)
+            live.close()
+            await live.done
+
+    run(main)
+
+
 def test_a_retry_waits_2_s_resumes_from_the_last_slot_above_the_floor_and_doubles_the_next_wait():
     async def main():
         fake = Fake([script(pb.SubscribeUpdate(transaction=pb.SubscribeUpdateTransaction(slot=900)), then=("UNAVAILABLE", "server shutting down, reconnect")),
