@@ -15,7 +15,7 @@ from .retry import server_hint_ms
 
 DEFAULT_BASE_URL = "https://dex.carbium.io/api/dca"
 _RETRYABLE = {429, 502, 503, 504}
-_RETRYABLE_CODES = {"rate_limited", "rate_limited_open", "rpc_unavailable", "quote_unavailable", "door_busy", "internal", "swap_tag_not_applied"}  # a refusal can arrive with HTTP 200 and ok: false
+_RETRYABLE_CODES = {"rate_limited", "rate_limited_open", "rpc_unavailable", "quote_unavailable", "door_busy", "signer_unavailable", "internal", "swap_tag_not_applied"}  # a refusal can arrive with HTTP 200 and ok: false
 
 U64: TypeAlias = str | int  # a u64: a decimal string or an int; an int past 2^53 is sent as a decimal string
 DcaFrequency: TypeAlias = Literal["hourly", "daily", "weekly", "biweekly", "monthly"]
@@ -37,6 +37,7 @@ class DcaOpenRequest(TypedDict):
     index: NotRequired[int]  # 0 to 255, for several positions on one pair
     minOutE6: NotRequired[U64]  # a floor on the output per 1e6 of input; exclusive with maxPrice
     maxPrice: NotRequired[str]  # a decimal string: the most whole input tokens per whole output token ("150.5"); exclusive with minOutE6
+    certified: NotRequired[bool]  # True gives the DCA a signer of its own, with a SOL deposit on it; left out, Carbium's keeper sends its buys. Send it once your check verifies the signer (keeperOf in the DCA guide's check.mjs)
 
 
 class DcaUpdateRequest(TypedDict):
@@ -70,6 +71,8 @@ class DcaQuoteRequest(TypedDict):
     amount: U64
     slippageBps: NotRequired[int]
     owner: NotRequired[str]
+    certified: NotRequired[bool]  # True, with cycles and owner: cost includes the deposit on the DCA's own signer. Without either of them the API leaves the deposit out and says nothing
+    cycles: NotRequired[int]  # the number of buys, read with certified only
 
 
 class DcaBuildSummary(TypedDict):
@@ -77,6 +80,14 @@ class DcaBuildSummary(TypedDict):
     owner: str
     feePayer: str
     instructions: list[str]
+
+
+class DcaSigner(TypedDict):
+    """The key made for one DCA alone, which sends its buys. Verify certificate before the owner signs (keeperOf in the
+    DCA guide's check.mjs)."""
+
+    address: str
+    certificate: str  # the signature of Carbium's keeper for this signer, base64
 
 
 class DcaBuild(TypedDict):
@@ -87,8 +98,9 @@ class DcaBuild(TypedDict):
     blockhash: str
     last_valid_block_height: str  # a u64, so a decimal string
     position: str
-    cost: dict[str, Any]
+    cost: dict[str, Any]  # lamports as decimal strings; signerDeposit on an open with certified
     summary: DcaBuildSummary
+    signer: NotRequired[DcaSigner]  # on an open with certified, and on an update that leaves such a DCA running
 
 
 class DcaOpenBuild(DcaBuild):
@@ -154,12 +166,17 @@ class DcaLastTry(TypedDict):
     signature: str | None
 
 
+class DcaMiddleDebt(TypedDict):
+    payer: str  # the key that paid for route accounts: the DCA's own signer, or Carbium's keeper
+    owed: str  # lamports the close pays back to it, as a decimal string
+
+
 class DcaPosition(TypedDict):
     address: str
     owner: str
     inMint: str
     outMint: str
-    crank: str
+    crank: str  # the key that sends the buys: the DCA's own signer while it runs, Carbium's keeper without one, the owner while paused
     inProgram: str
     outProgram: str
     index: int
@@ -174,7 +191,7 @@ class DcaPosition(TypedDict):
     nextTs: str
     active: bool
     escrow: str | None
-    middleDebt: Any
+    middleDebt: DcaMiddleDebt | None
     status: str  # active, waiting, paused, not_served, empty, finished or closed
     statusCode: str
     statusDetail: str | None

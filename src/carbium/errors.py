@@ -11,14 +11,23 @@ _PATTERNS = (
     (re.compile(r"((?:api[-_]?key|apiKey|token)=)[^&\s\"'<>]+", re.IGNORECASE), r"\1…"),
     (re.compile(r"(api-key\.)[A-Za-z0-9_-]+"), r"\1…"),
 )
+# Characters that do not show: controls but tab and line breaks, soft hyphen, zero-widths, direction marks, variation
+# selectors, tags; and any escape a JSON or debug text writes for one. One inside a key splits it for a pattern, not for a reader.
+_HIDDEN = re.compile(
+    "[\0-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\xad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b-\u200f\u202a-\u202e\u2060-\u206f\u3164"
+    "\ufe00-\ufe0f\ufeff\uffa0\ufff0-\ufffb\U0001bca0-\U0001bca3\U0001d173-\U0001d17a\U000e0000-\U000e0fff]"
+    r"|\\(?:u\{[0-9a-fA-F]{1,6}\}|u[0-9a-fA-F]{4}|U[0-9a-fA-F]{8}|x[0-9a-fA-F]{2}|[0bf])"
+)
 
 
 def redact(value: Any, _depth: int = 0) -> Any:
-    """A copy of `value` with every key or secret in its strings replaced by its prefix and an ellipsis."""
+    """A copy of `value` with every key or secret in its strings replaced by its prefix and an ellipsis. A string that
+    holds one loses its hidden characters too."""
     if isinstance(value, str):
+        shown = cut = _HIDDEN.sub("", value)
         for pattern, keep in _PATTERNS:
-            value = pattern.sub(keep, value)
-        return value
+            cut = pattern.sub(keep, cut)
+        return value if cut == shown else cut
     if isinstance(value, (dict, list, tuple)):
         if _depth >= 6:
             return "…"
@@ -51,14 +60,15 @@ class CarbiumError(Exception):
         data: Any = None,
     ) -> None:
         text = redact(message)
+        request_id = redact(request_id)
         if request_id:
             text += f" (x-request-id: {request_id})"
         super().__init__(text)
         self.kind = kind
         self.message = text
         self.http_status = http_status
-        self.code = code
-        self.reason = reason
+        self.code = redact(code)
+        self.reason = redact(reason)
         self.retryable = retryable
         self.retry_after_ms = retry_after_ms
         self.request_id = request_id

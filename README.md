@@ -266,9 +266,14 @@ sent = dca.send({"txn_base64": signed_base64})
 
 Reads: `quote`, `positions`, `history`, `position`, `health`. Builders: `open`, `update`, `withdraw`, `close`. `send`
 relays bytes the owner signed, once. An answer with `ok: false` is an error even at HTTP 200, and the codes
-`rate_limited`, `rate_limited_open`, `rpc_unavailable`, `quote_unavailable`, `door_busy`, `internal` and
-`swap_tag_not_applied` may be tried again at any status; after `internal` or `dca_unavailable` from `send`, read the
+`rate_limited`, `rate_limited_open`, `rpc_unavailable`, `quote_unavailable`, `door_busy`, `signer_unavailable`,
+`internal` and `swap_tag_not_applied` may be tried again at any status; after `internal` or `dca_unavailable` from `send`, read the
 position before sending again. Errors are kind `dca` with the API's `err` string as `code`.
+
+`"certified": True` on `open` gives the DCA a signer of its own. The answer names it in `signer`, and the opening puts a
+small SOL deposit on it, `cost["signerDeposit"]`, which pays the network fee of each buy; what is left comes back when the
+DCA ends. For the deposit in a quote's `cost`, pass `certified`, `cycles` and `owner` together. Verify the signer before
+the owner signs, with `keeperOf` in the DCA guide's [check.mjs](https://carbium.io/docs/dca/check.mjs).
 
 ## Token API
 

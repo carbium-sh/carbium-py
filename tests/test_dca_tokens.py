@@ -127,7 +127,8 @@ def test_a_refusal_with_ok_false_at_http_200_may_be_tried_again_by_its_code_and_
     assert (e.message, e.retryable, e.code) == ("HTTP 503", True, None)
 
 
-@pytest.mark.parametrize("status, code", [(200, "internal"), (500, "internal"), (200, "swap_tag_not_applied"), (502, "swap_tag_not_applied")])
+@pytest.mark.parametrize("status, code", [(200, "internal"), (500, "internal"), (200, "swap_tag_not_applied"), (502, "swap_tag_not_applied"),
+                                          (200, "signer_unavailable"), (503, "signer_unavailable")])
 def test_a_dca_failure_on_the_services_side_may_be_tried_again_at_any_status(planted, status, code):
     planted.answer(status, {"ok": False, "err": code, "detail": "not now"})
     e = failure(lambda: CarbiumDca(base_url=planted.url).quote({"inputMint": "a", "outputMint": "b", "amount": "5"}))
@@ -166,12 +167,15 @@ POSITION = {"address": "p", "owner": "o", "inMint": "a", "outMint": "b", "crank"
             "nextTs": "1700003600", "active": True, "escrow": None, "middleDebt": None, "status": "waiting", "statusCode": "waiting", "statusDetail": None,
             "lastTry": TRY, "openedSlot": 300, "openedSignature": None, "served": True, "notServed": None, "aNewField": 1}
 BUY = {"signature": "s", "cycle": 1, "inAmount": "1000000", "outAmount": "6600000", "ts": "1700000000", "slot": 301, "openedSlot": 300, "verdict": "filled", "detail": None}
+SIGNER = {"address": "s", "certificate": "Y2VydA=="}  # made up
 LIVE_SHAPES = {
     "quote": {"ok": True, "amount": "5000000", "out": "33000000", "minOut": "32835000", "rateE6": "6600000", "feeBps": 10, "inDecimals": 6, "outDecimals": 9,
               "valueUsdc": "5000000", "limits": {"minAmountPerCycle": None, "minValueUsdc": "1000000", "minIntervalSecs": 3600, "maxCycles": 1000, "maxActive": 10}},
     "open": BUILT,
+    "open_certified": {**BUILT, "cost": {"feeLamports": "5000", "signerDeposit": "2703025"}, "signer": SIGNER},
+    "update": {**BUILT, "summary": {"kind": "update", "owner": "o", "feePayer": "o", "instructions": []}, "signer": SIGNER},
     "withdraw": {**BUILT, "summary": {"kind": "withdraw", "owner": "o", "feePayer": "o", "instructions": []}},
-    "positions": {"ok": True, "owner": "o", "positions": [POSITION], "next": None},
+    "positions": {"ok": True, "owner": "o", "positions": [POSITION, {**POSITION, "middleDebt": {"payer": "s", "owed": "2039280"}}], "next": None},
     "history": {"ok": True, "owner": "o", "next": None, "orders": [{"address": "p", "inMint": "a", "outMint": "b", "cyclesDone": 10, "cyclesTotal": 10,
                 "amountPerCycle": "1000000", "intervalSecs": 3600, "cumIn": "10000000", "cumOut": "66000000", "minOutE6": "0", "openedSlot": 300,
                 "openedSignature": None, "openedTs": None, "closedSlot": 900, "closedSignature": "s", "closedTs": "1700036000", "lastTry": None, "ended": "finished"}]},
@@ -190,6 +194,7 @@ TOKEN_SHAPES = {"lookup": TOKEN, "search": {"items": [TOKEN, {**TOKEN, "logo_sta
 def test_each_typed_read_decodes_the_answer_shape_the_services_send(planted):
     d, t = CarbiumDca(base_url=planted.url), CarbiumTokens(base_url=planted.url)
     calls = [(d, "quote", ({"inputMint": "a", "outputMint": "b", "amount": "5"},), "quote"), (d, "open", ({"owner": "o"},), "open"),
+             (d, "open", ({"owner": "o", "certified": True},), "open_certified"), (d, "update", ({"owner": "o", "position": "p", "paused": False},), "update"),
              (d, "withdraw", ({"owner": "o", "position": "p"},), "withdraw"), (d, "positions", ("o",), "positions"), (d, "history", ("o",), "history"),
              (d, "position", ("p",), "position_detail"), (d, "position", ("p",), "position_closed"),
              (t, "lookup", ("m",), "lookup"), (t, "search", ("",), "search"), (t, "batch", (["m"],), "batch")]
@@ -202,6 +207,33 @@ def test_each_typed_read_decodes_the_answer_shape_the_services_send(planted):
             wrong.append(shape)
     assert wrong == []
     assert not conforms({**LIVE_SHAPES["quote"], "valueUsdc": 5.0}, typing.get_type_hints(CarbiumDca.quote)["return"])  # the checker can fail
+    hints = {name: typing.get_type_hints(getattr(CarbiumDca, name))["return"] for name in ("open", "update", "positions")}
+    for name in ("open", "update"):
+        assert not conforms({**LIVE_SHAPES["open_certified"], "signer": {"address": 5}}, hints[name]), "a signer is typed"
+    assert not conforms({"ok": True, "owner": "o", "positions": [{**POSITION, "middleDebt": {"payer": 1}}], "next": None}, hints["positions"]), "middleDebt is typed"
+
+
+def test_certified_goes_out_as_a_boolean_and_only_when_the_caller_says_it(planted):
+    quote = {"inputMint": "a", "outputMint": "b", "amount": "5", "owner": "o"}
+    order = {"owner": "o", "inputMint": "a", "outputMint": "b", "cycles": 2, "amountPerCycle": "5", "intervalSecs": 60}
+
+    async def both():
+        async with AsyncCarbiumDca(base_url=planted.url) as d:
+            await d.quote({**quote, "certified": True, "cycles": 2})
+            await d.open({**order, "certified": True})
+
+    for _ in range(2):
+        planted.answer(200, LIVE_SHAPES["quote"]).answer(200, LIVE_SHAPES["open_certified"])
+    planted.answer(200, LIVE_SHAPES["quote"]).answer(200, BUILT)
+    d = CarbiumDca(base_url=planted.url)
+    d.quote({**quote, "certified": True, "cycles": 2})
+    assert d.open({**order, "certified": True})["signer"] == SIGNER
+    asyncio.run(both())
+    d.quote(quote)
+    assert "signer" not in d.open(order)
+    path = "GET /quote?inputMint=a&outputMint=b&amount=5&owner=o"
+    assert planted.routes == [f"{path}&certified=true&cycles=2", "POST /open"] * 2 + [path, "POST /open"]
+    assert [planted.requests[i]["json"].get("certified", "left out") for i in (1, 3, 5)] == [True, True, "left out"]
 
 
 def test_the_async_clients_follow_the_same_rules(planted):

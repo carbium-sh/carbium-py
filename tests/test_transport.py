@@ -260,6 +260,23 @@ def test_a_key_is_cut_wherever_its_label_appears_after_a_letter_a_digit_an_under
     assert redact("sync" + "_acct_balance and magi" + "c_serv_" + "status") == "sync" + "_acct_… and magi" + "c_serv_…"
 
 
+def test_a_key_split_by_a_character_that_does_not_show_is_cut_whole_and_other_text_keeps_its_characters():
+    key = "c_serv_" + "AbCdEfGhTailTailTail"
+    escaped = ["\\u200b", "\\u0000", "\\udb40\\udc41", "\\u{200b}", "\\0", "\\x00", "\\b", "\\U000e0041"]  # as raw JSON, Rust, Go or Python text writes one
+    for hidden in [*"\0\x7f\u00ad\u180e\u200b\u202e\u2060\ufe0f\ufeff\U000e0041", *escaped]:
+        for at in (3, 9, 15):  # in the label, right after it, and later: the part after the split went through
+            assert redact(f"bad key {key[:at]}{hidden}{key[at:]}, stop") == "bad key c_serv_…, stop", (ascii(hidden), at)
+    assert redact("?api-\u200bkey=" + "a1b2c3" + "\u200bd4&x=1") == "?api-key=…&x=1"
+    for plain in ("a \U0001f469\u200d\U0001f4bb here", "C:\\bin\\u200b"):
+        assert redact(plain) == plain
+
+
+def test_a_key_in_an_errors_code_reason_or_request_id_is_cut_as_in_its_message():
+    key = "c_serv_" + "AbCdEfGhTailTailTail"
+    e = CarbiumError("dca", "refused", code=f"bad_{key}", reason=f"R {key}", request_id=f"r-{key}")
+    assert (e.code, e.reason, e.request_id, e.message) == ("bad_c_serv_…", "R c_serv_…", "r-c_serv_…", "refused (x-request-id: r-c_serv_…)")
+
+
 def test_a_key_of_the_wrong_kind_is_refused_at_once():
     assert failure(lambda: Carbium("c_acct_" + "Abc123")).kind == "auth"
     assert failure(lambda: Carbium("not a key")).kind == "auth"
