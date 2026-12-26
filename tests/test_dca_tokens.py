@@ -229,10 +229,10 @@ def test_certified_goes_out_as_a_boolean_and_only_when_the_caller_says_it(plante
     d.quote({**quote, "certified": True, "cycles": 2})
     assert d.open({**order, "certified": True})["signer"] == SIGNER
     asyncio.run(both())
-    d.quote(quote)
+    d.quote({**quote, "cycles": 2})
     assert "signer" not in d.open(order)
     path = "GET /quote?inputMint=a&outputMint=b&amount=5&owner=o"
-    assert planted.routes == [f"{path}&certified=true&cycles=2", "POST /open"] * 2 + [path, "POST /open"]
+    assert planted.routes == [f"{path}&certified=true&cycles=2", "POST /open"] * 2 + [f"{path}&cycles=2", "POST /open"]
     assert [planted.requests[i]["json"].get("certified", "left out") for i in (1, 3, 5)] == [True, True, "left out"]
 
 

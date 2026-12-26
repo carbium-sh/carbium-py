@@ -37,7 +37,7 @@ class DcaOpenRequest(TypedDict):
     index: NotRequired[int]  # 0 to 255, for several positions on one pair
     minOutE6: NotRequired[U64]  # a floor on the output per 1e6 of input; exclusive with maxPrice
     maxPrice: NotRequired[str]  # a decimal string: the most whole input tokens per whole output token ("150.5"); exclusive with minOutE6
-    certified: NotRequired[bool]  # True gives the DCA a signer of its own, with a SOL deposit on it; left out, Carbium's keeper sends its buys. Send it once your check verifies the signer (keeperOf in the DCA guide's check.mjs)
+    certified: NotRequired[bool]  # accepted and changes nothing: every new DCA has a signer of its own, with a small SOL deposit on it
 
 
 class DcaUpdateRequest(TypedDict):
@@ -71,8 +71,8 @@ class DcaQuoteRequest(TypedDict):
     amount: U64
     slippageBps: NotRequired[int]
     owner: NotRequired[str]
-    certified: NotRequired[bool]  # True, with cycles and owner: cost includes the deposit on the DCA's own signer. Without either of them the API leaves the deposit out and says nothing
-    cycles: NotRequired[int]  # the number of buys, read with certified only
+    certified: NotRequired[bool]  # accepted and changes nothing
+    cycles: NotRequired[int]  # the number of buys. With owner, cost includes the deposit on the DCA's own signer; without either of them the API leaves the deposit out and says nothing
 
 
 class DcaBuildSummary(TypedDict):
@@ -98,9 +98,9 @@ class DcaBuild(TypedDict):
     blockhash: str
     last_valid_block_height: str  # a u64, so a decimal string
     position: str
-    cost: dict[str, Any]  # lamports as decimal strings; signerDeposit on an open with certified
+    cost: dict[str, Any]  # lamports as decimal strings; signerDeposit on an open
     summary: DcaBuildSummary
-    signer: NotRequired[DcaSigner]  # on an open with certified, and on an update that leaves such a DCA running
+    signer: NotRequired[DcaSigner]  # on an open, and on an update that leaves a DCA with a signer of its own running
 
 
 class DcaOpenBuild(DcaBuild):
