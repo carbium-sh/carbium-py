@@ -254,6 +254,8 @@ Every operation of the account API has one call, generated from its description,
 TypeScript SDK's in snake case: `keys_list`, `keys_create`, `keys_rotate`, `webhooks_test`, `usage_daily`,
 `account_balance`, `self`, `activity`, and so on. Path ids are integers. A call that takes a session (made by a
 sign-in) is refused before it is sent when the client holds only an account key: pass `session_token=` for those.
+`usage_quote(group="key")` answers one line per day, service key and kind of call: `key_id` says which key used the quotes,
+`failed_by` why calls failed (`{"lamports_short": 19}`). `key_id` is `None` for a key rotated or deleted since.
 The public calls (`terms`, `plans`, `signup_challenge`, `pin_start`, `pin_verify`, `wallet_login`) send no
 credential.
 

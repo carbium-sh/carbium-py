@@ -72,7 +72,7 @@ class DcaQuoteRequest(TypedDict):
     slippageBps: NotRequired[int]
     owner: NotRequired[str]
     certified: NotRequired[bool]  # accepted and changes nothing
-    cycles: NotRequired[int]  # the number of buys. With owner, cost includes the deposit on the DCA's own signer; without either of them the API leaves the deposit out and says nothing
+    cycles: NotRequired[int]  # the number of buys. With owner, cost includes the deposit on the DCA's own signer; without either of them the API leaves the deposit out and says nothing. With SOL as the input there is no cost
 
 
 class DcaBuildSummary(TypedDict):

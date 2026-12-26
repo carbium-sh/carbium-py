@@ -74,6 +74,7 @@ NAMES = {
     "POST /v1/billing/renewal": "billing_cancel_renewal",
     "DELETE /v1/billing/renewal": "billing_resume_renewal",
 }
+KEPT = {("UsageQuotePeak", "at"): "str"}  # published as str; the description's str | None waits for the next breaking version
 CREDENTIALS = {"accountApiKey": "key", "session": "session"}  # a requirement of {} means no credential: "none"
 
 
@@ -118,7 +119,7 @@ def typed_dict(name: str, schema: dict) -> str:
     classes[name] = ""  # reserve the name: a type may refer to itself
     schema = flatten(schema)
     required = set(schema.get("required", []))
-    fields = {key: py_type(sub, name + pascal(key)) for key, sub in schema["properties"].items()}
+    fields = {key: KEPT.get((name, key)) or py_type(sub, name + pascal(key)) for key, sub in schema["properties"].items()}
     if all(plain(key) for key in fields):
         body = "\n".join(f"    {key}: {t if key in required else f'NotRequired[{t}]'}" for key, t in fields.items())
         classes[name] = f"class {name}(TypedDict):\n{body or '    pass'}\n"
@@ -163,6 +164,9 @@ for name, schema in schemas.items():
     if flatten(schema).get("type") != "object":
         fail(f"schema {name} is not an object")
     typed_dict(pascal(name), schema)
+for name, key in KEPT:
+    if f"    {key}: " not in classes.get(name, ""):
+        fail(f"KEPT has {name}.{key}, which the description does not have")
 
 operations = []  # (name, verb, path, operation)
 for path, item in doc["paths"].items():
