@@ -275,10 +275,10 @@ relays bytes the owner signed, once. An answer with `ok: false` is an error even
 `internal` and `swap_tag_not_applied` may be tried again at any status; after `internal` or `dca_unavailable` from `send`, read the
 position before sending again. Errors are kind `dca` with the API's `err` string as `code`.
 
-`"certified": True` on `open` gives the DCA a signer of its own. The answer names it in `signer`, and the opening puts a
-small SOL deposit on it, `cost["signerDeposit"]`, which pays the network fee of each buy; what is left comes back when the
-DCA ends. For the deposit in a quote's `cost`, pass `certified`, `cycles` and `owner` together. Verify the signer before
-the owner signs, with `keeperOf` in the DCA guide's [check.mjs](https://carbium.io/docs/dca/check.mjs).
+Every new DCA has a signer of its own. The opening's answer names it in `signer`, and the opening puts a small SOL deposit
+on it, `cost["signerDeposit"]`, which pays the network fee of each buy; what is left comes back when the DCA ends. For the
+deposit in a quote's `cost`, pass `cycles` and `owner`. Verify the signer before the owner signs, with `keeperOf` in the
+DCA guide's [check.mjs](https://carbium.io/docs/dca/check.mjs). `certified` is still accepted and changes nothing.
 
 ## Token API
 
