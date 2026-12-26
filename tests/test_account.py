@@ -63,6 +63,24 @@ def test_the_quote_usage_carries_refused_by_resp_bytes_peak_and_plan_and_the_bal
     assert {"refused_by", "resp_bytes"} <= set(hints[0]) and {"peak", "plan"} <= set(hints[1]) and hints[2]["unlimited"] is bool
 
 
+def test_the_quote_usage_by_key_carries_the_day_the_key_and_why_calls_failed(planted):
+    from typing import NotRequired, get_args, get_origin, get_type_hints
+
+    from carbium._account_gen import UsageQuoteLine, UsageQuotePeak
+
+    line = {"method": "quote", "upstream": "cquote", "calls": 40, "failed": 19, "refused": None, "failed_by": {"lamports_short": 19}, "refused_by": {}, "credits_charged": 0, "resp_bytes": 9, "p50_ms": 4.1, "p99_ms": 9.0, "utc_day": "2026-12-26", "key_id": 609}
+    old = {**line, "key_id": None}  # two keys rotated or deleted since: two lines alike, both stay
+    usage = {"hours_span": 24, "hours_known": 24, "unknown": [], "lines": [line, old, old], "peak": None, "plan": None}
+    planted.answer(200, usage)
+    assert key_client(planted).usage_quote(from_="2026-12-26", to="2026-12-26", key_id=609, group="key") == usage
+    assert planted.routes == ["GET /v1/usage/quote?from=2026-12-26&to=2026-12-26&key_id=609&group=key"]
+    hints = get_type_hints(UsageQuoteLine, include_extras=True)
+    assert get_origin(hints["utc_day"]) is NotRequired and get_args(hints["utc_day"]) == (str,)
+    assert get_origin(hints["key_id"]) is NotRequired and get_args(hints["key_id"]) == (int | None,)
+    assert get_origin(hints["failed_by"]) is dict
+    assert get_type_hints(UsageQuotePeak)["at"] is str  # as published; a wider type is a breaking change
+
+
 def test_the_balance_answers_runway_secs_in_seconds_or_none(planted):
     from typing import get_type_hints
 
@@ -155,10 +173,11 @@ def test_path_ids_are_integers_and_a_name_is_one_encoded_segment(planted):
 def test_query_values_are_sent_by_their_wire_names_and_left_out_when_unset(planted):
     a = key_client(planted)
     a.usage_daily(from_="2026-11-01", to="2026-11-07", group="key")
+    a.usage_quote()
     a.webhooks_deliveries(7)
     a.activity(4, limit=10, before=1700000000000)
     session_client(planted).billing_portal(module="quote")
-    assert planted.routes == ["GET /v1/usage?from=2026-11-01&to=2026-11-07&group=key", "GET /v1/webhooks/7/deliveries",
+    assert planted.routes == ["GET /v1/usage?from=2026-11-01&to=2026-11-07&group=key", "GET /v1/usage/quote", "GET /v1/webhooks/7/deliveries",
                               "GET /v1/account/api-keys/4/activity?limit=10&before=1700000000000", "POST /v1/billing/portal?module=quote"]
 
 
@@ -237,3 +256,8 @@ def test_the_committed_calls_are_what_the_generator_makes_and_an_unnamed_route_s
     del gone["paths"]["/v1/logout"]
     refused = generate(tmp_path, gone)
     assert refused.returncode != 0 and "NAMES has POST /v1/logout, which the description does not serve" in refused.stderr
+    renamed = json.loads(json.dumps(described))
+    peak = renamed["components"]["schemas"]["usage.QuotePeak"]["properties"]
+    peak["when"] = peak.pop("at")
+    refused = generate(tmp_path, renamed)
+    assert refused.returncode != 0 and "KEPT has UsageQuotePeak.at, which the description does not have" in refused.stderr

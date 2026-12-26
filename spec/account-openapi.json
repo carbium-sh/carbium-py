@@ -1266,6 +1266,12 @@
       ],
       "format": "int64"
      },
+     "failed_by": {
+      "type": "object",
+      "additionalProperties": {
+       "type": "number"
+      }
+     },
      "refused_by": {
       "type": "object",
       "additionalProperties": {
@@ -1291,6 +1297,16 @@
        "number",
        "null"
       ]
+     },
+     "utc_day": {
+      "type": "string"
+     },
+     "key_id": {
+      "type": [
+       "integer",
+       "null"
+      ],
+      "format": "int64"
      }
     },
     "required": [
@@ -1299,6 +1315,7 @@
      "calls",
      "failed",
      "refused",
+     "failed_by",
      "refused_by",
      "credits_charged",
      "resp_bytes",
@@ -1329,7 +1346,10 @@
       "format": "int64"
      },
      "at": {
-      "type": "string"
+      "type": [
+       "string",
+       "null"
+      ]
      },
      "tried_rps": {
       "type": "integer",
@@ -2983,7 +3003,7 @@
    "patch": {
     "operationId": "patch_v1_keys_id_caps",
     "summary": "the stored list; the doors follow at once",
-    "description": "Request: {per_method_caps}: the whole new list of {method_class, rps_ceiling (0 or left out: no ceiling), allow (true when left out)}; [] clears every cap. method_class is o1_cached, bounded_read, bounded_slot, write_send, compute, bounded_disk, range, scan, gpa or das (the 10 DAS methods together).",
+    "description": "Request: {per_method_caps}: the whole new list of {method_class, rps_ceiling (0 or left out: no ceiling), allow (true when left out)}; [] clears every cap. method_class is o1_cached, bounded_read, bounded_slot, write_send, compute, bounded_disk, range, scan, gpa or das (the 10 DAS methods together); each group's methods are listed in /skill/account.md.",
     "security": [
      {
       "accountApiKey": []
@@ -4025,8 +4045,8 @@
   "/v1/usage/quote": {
    "get": {
     "operationId": "get_v1_usage_quote",
-    "summary": "{hours_span, hours_known, unknown: [{from, to}], lines: [{method, upstream, calls, failed, refused, refused_by, credits_charged, resp_bytes, p50_ms, p99_ms}], peak, plan}: one line per kind of quote, swap, prices and health call; upstream cquote_usd is a quote in USD, swap_gasless a gasless swap, cq1 the old GET quote path, prices_stream the price stream (prices: opens; wsStreamBytes: bytes sent, credits also in WebSocket usage), \"\" a call stopped before a route. failed is answered but not ok, refused stopped at the door, never both; refusals are counted on a method's \"\" line (refused null elsewhere), refused_by by reason ({\"rate\": 3}), none named before 2026-12-10. p50_ms, p99_ms: ms over answered calls, else null. quote, swap and prices share the plan's rate: peak {rps, at, tried_rps, by_method} is the account's busiest second or null; plan {name, rps}. A peak up to twice rps is the burst; \"rate\" refusals mean the limit. unknown lists the hours not counted yet; a number is never 0 for not known. A key_id that is not yours is 404. Answers are kept 60 s",
-    "description": "Request: none; the same ?from=, ?to= and ?key_id= as GET /v1/usage.",
+    "summary": "{hours_span, hours_known, unknown: [{from, to}], lines: [{method, upstream, calls, failed, refused, failed_by, refused_by, credits_charged, resp_bytes, p50_ms, p99_ms}], peak, plan}: one line per kind of quote, swap, prices and health call; upstream cquote_usd is a quote in USD, swap_gasless a gasless swap, cq1 the old GET quote path, prices_stream the price stream (prices: opens; wsStreamBytes: bytes sent, credits also in WebSocket usage), \"\" a call stopped before a route. failed is answered but not ok, refused stopped at the door, never both; refusals are counted on a method's \"\" line (refused null elsewhere), refused_by by reason ({\"rate\": 3}). failed_by counts failed calls by reason ({\"lamports_short\": 19}): the code or why error.data gave (where why is pair_unknown and direct_why is below_floor or dust_probe, that direct_why), a word for the error code when it gave none, temporary for any 5xx answer (retry). Calls from before reasons were kept have none, so it can sum to less than failed. With group=key there is one line per day, service key and kind of call, with utc_day and key_id (null: a key rotated or deleted since). p50_ms, p99_ms: ms over answered calls, else null. quote, swap and prices share the plan's rate: peak {rps, at, tried_rps, by_method} is the account's busiest second or null; plan {name, rps}. unknown lists the hours not counted yet; a number is never 0 for not known. A key_id that is not yours is 404. Answers are kept 60 s; with group=key each call reads afresh",
+    "description": "Request: none; the same ?from=, ?to=, ?key_id= and ?group=key as GET /v1/usage.",
     "security": [
      {
       "accountApiKey": []
@@ -4038,7 +4058,7 @@
     "x-scope": "usage:read",
     "responses": {
      "200": {
-      "description": "{hours_span, hours_known, unknown: [{from, to}], lines: [{method, upstream, calls, failed, refused, refused_by, credits_charged, resp_bytes, p50_ms, p99_ms}], peak, plan}: one line per kind of quote, swap, prices and health call; upstream cquote_usd is a quote in USD, swap_gasless a gasless swap, cq1 the old GET quote path, prices_stream the price stream (prices: opens; wsStreamBytes: bytes sent, credits also in WebSocket usage), \"\" a call stopped before a route. failed is answered but not ok, refused stopped at the door, never both; refusals are counted on a method's \"\" line (refused null elsewhere), refused_by by reason ({\"rate\": 3}), none named before 2026-12-10. p50_ms, p99_ms: ms over answered calls, else null. quote, swap and prices share the plan's rate: peak {rps, at, tried_rps, by_method} is the account's busiest second or null; plan {name, rps}. A peak up to twice rps is the burst; \"rate\" refusals mean the limit. unknown lists the hours not counted yet; a number is never 0 for not known. A key_id that is not yours is 404. Answers are kept 60 s",
+      "description": "{hours_span, hours_known, unknown: [{from, to}], lines: [{method, upstream, calls, failed, refused, failed_by, refused_by, credits_charged, resp_bytes, p50_ms, p99_ms}], peak, plan}: one line per kind of quote, swap, prices and health call; upstream cquote_usd is a quote in USD, swap_gasless a gasless swap, cq1 the old GET quote path, prices_stream the price stream (prices: opens; wsStreamBytes: bytes sent, credits also in WebSocket usage), \"\" a call stopped before a route. failed is answered but not ok, refused stopped at the door, never both; refusals are counted on a method's \"\" line (refused null elsewhere), refused_by by reason ({\"rate\": 3}). failed_by counts failed calls by reason ({\"lamports_short\": 19}): the code or why error.data gave (where why is pair_unknown and direct_why is below_floor or dust_probe, that direct_why), a word for the error code when it gave none, temporary for any 5xx answer (retry). Calls from before reasons were kept have none, so it can sum to less than failed. With group=key there is one line per day, service key and kind of call, with utc_day and key_id (null: a key rotated or deleted since). p50_ms, p99_ms: ms over answered calls, else null. quote, swap and prices share the plan's rate: peak {rps, at, tried_rps, by_method} is the account's busiest second or null; plan {name, rps}. unknown lists the hours not counted yet; a number is never 0 for not known. A key_id that is not yours is 404. Answers are kept 60 s; with group=key each call reads afresh",
       "content": {
        "application/json": {
         "schema": {
@@ -4093,6 +4113,18 @@
       "schema": {
        "type": "integer",
        "format": "int64"
+      }
+     },
+     {
+      "name": "group",
+      "in": "query",
+      "required": false,
+      "description": "one line per day, service key and kind of call",
+      "schema": {
+       "type": "string",
+       "enum": [
+        "key"
+       ]
       }
      }
     ]

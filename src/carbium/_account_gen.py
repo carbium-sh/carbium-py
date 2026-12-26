@@ -249,11 +249,14 @@ class UsageQuoteLine(TypedDict):
     calls: int
     failed: int
     refused: int | None
+    failed_by: dict[str, Number]
     refused_by: dict[str, Number]
     credits_charged: int
     resp_bytes: int
     p50_ms: Number | None
     p99_ms: Number | None
+    utc_day: NotRequired[str]
+    key_id: NotRequired[int | None]
 
 UsageQuoteGap = TypedDict("UsageQuoteGap", {"from": "str", "to": "str"})
 
@@ -666,7 +669,7 @@ class AccountMethods:
         return self._request("keys_set_scope", f"/v1/keys/{_int(id)}/scope", body=body)
 
     def keys_set_caps(self, id: int, body: KeysCapsReq) -> list[KeysMethodCapView]:
-        """PATCH /v1/keys/{id}/caps: the stored list; the doors follow at once. Request: {per_method_caps}: the whole new list of {method_class, rps_ceiling (0 or left out: no ceiling), allow (true when left out)}; [] clears every cap. method_class is o1_cached, bounded_read, bounded_slot, write_send, compute, bounded_disk, range, scan, gpa or das (the 10 DAS methods together)."""
+        """PATCH /v1/keys/{id}/caps: the stored list; the doors follow at once. Request: {per_method_caps}: the whole new list of {method_class, rps_ceiling (0 or left out: no ceiling), allow (true when left out)}; [] clears every cap. method_class is o1_cached, bounded_read, bounded_slot, write_send, compute, bounded_disk, range, scan, gpa or das (the 10 DAS methods together); each group's methods are listed in /skill/account.md."""
         return self._request("keys_set_caps", f"/v1/keys/{_int(id)}/caps", body=body)
 
     def keys_set_allowlist(self, id: int, body: KeysAllowlistReq) -> KeysAllowlistResp:
@@ -729,9 +732,9 @@ class AccountMethods:
         """GET /v1/usage/latency: [{hour, key_id, method_class, calls, p50_ms, p95_ms, p99_ms}]: milliseconds with up to 3 decimals, kept 90 days. Answers are kept 60 s. Request: none; the same ?from=, ?to= and ?key_id=."""
         return self._request("usage_latency", "/v1/usage/latency", query={"from": from_, "to": to, "key_id": key_id})
 
-    def usage_quote(self, *, from_: str | None = None, to: str | None = None, key_id: int | None = None) -> UsageQuoteUsage:
-        """GET /v1/usage/quote: {hours_span, hours_known, unknown: [{from, to}], lines: [{method, upstream, calls, failed, refused, refused_by, credits_charged, resp_bytes, p50_ms, p99_ms}], peak, plan}: one line per kind of quote, swap, prices and health call; upstream cquote_usd is a quote in USD, swap_gasless a gasless swap, cq1 the old GET quote path, prices_stream the price stream (prices: opens; wsStreamBytes: bytes sent, credits also in WebSocket usage), "" a call stopped before a route. failed is answered but not ok, refused stopped at the door, never both; refusals are counted on a method's "" line (refused null elsewhere), refused_by by reason ({"rate": 3}), none named before 2026-12-10. p50_ms, p99_ms: ms over answered calls, else null. quote, swap and prices share the plan's rate: peak {rps, at, tried_rps, by_method} is the account's busiest second or null; plan {name, rps}. A peak up to twice rps is the burst; "rate" refusals mean the limit. unknown lists the hours not counted yet; a number is never 0 for not known. A key_id that is not yours is 404. Answers are kept 60 s. Request: none; the same ?from=, ?to= and ?key_id= as GET /v1/usage."""
-        return self._request("usage_quote", "/v1/usage/quote", query={"from": from_, "to": to, "key_id": key_id})
+    def usage_quote(self, *, from_: str | None = None, to: str | None = None, key_id: int | None = None, group: Literal['key'] | None = None) -> UsageQuoteUsage:
+        """GET /v1/usage/quote: {hours_span, hours_known, unknown: [{from, to}], lines: [{method, upstream, calls, failed, refused, failed_by, refused_by, credits_charged, resp_bytes, p50_ms, p99_ms}], peak, plan}: one line per kind of quote, swap, prices and health call; upstream cquote_usd is a quote in USD, swap_gasless a gasless swap, cq1 the old GET quote path, prices_stream the price stream (prices: opens; wsStreamBytes: bytes sent, credits also in WebSocket usage), "" a call stopped before a route. failed is answered but not ok, refused stopped at the door, never both; refusals are counted on a method's "" line (refused null elsewhere), refused_by by reason ({"rate": 3}). failed_by counts failed calls by reason ({"lamports_short": 19}): the code or why error.data gave (where why is pair_unknown and direct_why is below_floor or dust_probe, that direct_why), a word for the error code when it gave none, temporary for any 5xx answer (retry). Calls from before reasons were kept have none, so it can sum to less than failed. With group=key there is one line per day, service key and kind of call, with utc_day and key_id (null: a key rotated or deleted since). p50_ms, p99_ms: ms over answered calls, else null. quote, swap and prices share the plan's rate: peak {rps, at, tried_rps, by_method} is the account's busiest second or null; plan {name, rps}. unknown lists the hours not counted yet; a number is never 0 for not known. A key_id that is not yours is 404. Answers are kept 60 s; with group=key each call reads afresh. Request: none; the same ?from=, ?to=, ?key_id= and ?group=key as GET /v1/usage."""
+        return self._request("usage_quote", "/v1/usage/quote", query={"from": from_, "to": to, "key_id": key_id, "group": group})
 
     def account_get(self) -> SignupAccountFull:
         """GET /v1/account: {account_id, email, wallet, status, created_at, tier, term, payments}: the plan and its term, and the last 24 payments. Request: none."""
@@ -889,7 +892,7 @@ class AsyncAccountMethods:
         return await self._request("keys_set_scope", f"/v1/keys/{_int(id)}/scope", body=body)
 
     async def keys_set_caps(self, id: int, body: KeysCapsReq) -> list[KeysMethodCapView]:
-        """PATCH /v1/keys/{id}/caps: the stored list; the doors follow at once. Request: {per_method_caps}: the whole new list of {method_class, rps_ceiling (0 or left out: no ceiling), allow (true when left out)}; [] clears every cap. method_class is o1_cached, bounded_read, bounded_slot, write_send, compute, bounded_disk, range, scan, gpa or das (the 10 DAS methods together)."""
+        """PATCH /v1/keys/{id}/caps: the stored list; the doors follow at once. Request: {per_method_caps}: the whole new list of {method_class, rps_ceiling (0 or left out: no ceiling), allow (true when left out)}; [] clears every cap. method_class is o1_cached, bounded_read, bounded_slot, write_send, compute, bounded_disk, range, scan, gpa or das (the 10 DAS methods together); each group's methods are listed in /skill/account.md."""
         return await self._request("keys_set_caps", f"/v1/keys/{_int(id)}/caps", body=body)
 
     async def keys_set_allowlist(self, id: int, body: KeysAllowlistReq) -> KeysAllowlistResp:
@@ -952,9 +955,9 @@ class AsyncAccountMethods:
         """GET /v1/usage/latency: [{hour, key_id, method_class, calls, p50_ms, p95_ms, p99_ms}]: milliseconds with up to 3 decimals, kept 90 days. Answers are kept 60 s. Request: none; the same ?from=, ?to= and ?key_id=."""
         return await self._request("usage_latency", "/v1/usage/latency", query={"from": from_, "to": to, "key_id": key_id})
 
-    async def usage_quote(self, *, from_: str | None = None, to: str | None = None, key_id: int | None = None) -> UsageQuoteUsage:
-        """GET /v1/usage/quote: {hours_span, hours_known, unknown: [{from, to}], lines: [{method, upstream, calls, failed, refused, refused_by, credits_charged, resp_bytes, p50_ms, p99_ms}], peak, plan}: one line per kind of quote, swap, prices and health call; upstream cquote_usd is a quote in USD, swap_gasless a gasless swap, cq1 the old GET quote path, prices_stream the price stream (prices: opens; wsStreamBytes: bytes sent, credits also in WebSocket usage), "" a call stopped before a route. failed is answered but not ok, refused stopped at the door, never both; refusals are counted on a method's "" line (refused null elsewhere), refused_by by reason ({"rate": 3}), none named before 2026-12-10. p50_ms, p99_ms: ms over answered calls, else null. quote, swap and prices share the plan's rate: peak {rps, at, tried_rps, by_method} is the account's busiest second or null; plan {name, rps}. A peak up to twice rps is the burst; "rate" refusals mean the limit. unknown lists the hours not counted yet; a number is never 0 for not known. A key_id that is not yours is 404. Answers are kept 60 s. Request: none; the same ?from=, ?to= and ?key_id= as GET /v1/usage."""
-        return await self._request("usage_quote", "/v1/usage/quote", query={"from": from_, "to": to, "key_id": key_id})
+    async def usage_quote(self, *, from_: str | None = None, to: str | None = None, key_id: int | None = None, group: Literal['key'] | None = None) -> UsageQuoteUsage:
+        """GET /v1/usage/quote: {hours_span, hours_known, unknown: [{from, to}], lines: [{method, upstream, calls, failed, refused, failed_by, refused_by, credits_charged, resp_bytes, p50_ms, p99_ms}], peak, plan}: one line per kind of quote, swap, prices and health call; upstream cquote_usd is a quote in USD, swap_gasless a gasless swap, cq1 the old GET quote path, prices_stream the price stream (prices: opens; wsStreamBytes: bytes sent, credits also in WebSocket usage), "" a call stopped before a route. failed is answered but not ok, refused stopped at the door, never both; refusals are counted on a method's "" line (refused null elsewhere), refused_by by reason ({"rate": 3}). failed_by counts failed calls by reason ({"lamports_short": 19}): the code or why error.data gave (where why is pair_unknown and direct_why is below_floor or dust_probe, that direct_why), a word for the error code when it gave none, temporary for any 5xx answer (retry). Calls from before reasons were kept have none, so it can sum to less than failed. With group=key there is one line per day, service key and kind of call, with utc_day and key_id (null: a key rotated or deleted since). p50_ms, p99_ms: ms over answered calls, else null. quote, swap and prices share the plan's rate: peak {rps, at, tried_rps, by_method} is the account's busiest second or null; plan {name, rps}. unknown lists the hours not counted yet; a number is never 0 for not known. A key_id that is not yours is 404. Answers are kept 60 s; with group=key each call reads afresh. Request: none; the same ?from=, ?to=, ?key_id= and ?group=key as GET /v1/usage."""
+        return await self._request("usage_quote", "/v1/usage/quote", query={"from": from_, "to": to, "key_id": key_id, "group": group})
 
     async def account_get(self) -> SignupAccountFull:
         """GET /v1/account: {account_id, email, wallet, status, created_at, tier, term, payments}: the plan and its term, and the last 24 payments. Request: none."""
