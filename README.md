@@ -82,9 +82,13 @@ row, up to 9,981 credits; `getProgramAccounts` costs 10; a `getTransactionsForAd
 call after the first, up to 1,025 at `limit` 1000. Name a mint, keep `limit` small, and read "Scans" and "History" in
 https://carbium.sh/skill/rpc.md before running one in a loop.
 
-The integrator fee is taken in the token `integratorFee.mint` names. A token fee goes to that wallet's associated token
-account, which must already exist; a fee that cannot be paid is skipped and the swap still lands. A quote with no route
-under `maxAccounts` answers `-32055` (kind `route`): change the ask, a retry gives the same answer.
+The integrator fee is taken in the token `integratorFee.mint` names. A SOL fee goes to that wallet itself, a token fee
+to its associated token account; when that is missing, the swap opens it and the trader pays its rent, once. A fee that
+cannot be paid is skipped and the swap still lands: a small SOL fee to a wallet that holds no SOL is lost, so keep 0.001
+SOL on it.
+
+A quote with no route under `maxAccounts` answers `-32055` (kind `route`): change the ask, a retry gives the same
+answer.
 
 Name the wallet that will sign with `user_pubkey=`: a wallet on Carbium's fee list is quoted with no router fee
 (`feeSkipped` is `"waived"` and `platformFee` absent) unless you ask an integrator fee. `xmm=0` keeps the xMM venue
