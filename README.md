@@ -106,11 +106,14 @@ https://github.com/carbium-sh/carbium-js/blob/main/packages/sdk/src/swap-check.t
 A swap your app pays for, on any pair: `swap_sponsored(quote_id=quote["quoteId"], user_pubkey=user, payer=app)` names
 your app's own wallet as payer. It covers the network fee and the rent of every account the swap leaves open and is
 not paid back; the user needs no SOL beyond the SOL they sell. The answer says what that can cost the payer:
-`networkFeeLamports`, `lendLamports` (what the router borrows from it inside the swap), `payerAccounts` (each account
-it opens, the user's from then on) and `payerMaxLamports`, all of it together. The payer signs key 0, the user key 1,
-over the same bytes. This package does not check the transaction: before either signs, run the TypeScript SDK's two
-checks on it with `feePayer` and `repaid: false`, or the list under "Fee payer" in https://carbium.sh/skill/quote.md.
-The code `fee_payer_short` means the payer holds too little SOL: fund it, then ask again.
+`networkFeeLamports`, `lendLamports` (what the router borrows from it inside the swap), `payerAccounts` (each token
+account it opens; that stays its owner's, the user or your integrator fee wallet) and `payerMaxLamports`, all of it
+together. A user can close an account you opened and keep its rent, so limit what you pay per user. The payer signs
+key 0, the user key 1, over the same bytes. This package does not check the transaction: before either signs, run the
+TypeScript SDK's two checks on it with `feePayer` and `repaid: false`, or the list under "Fee payer" in
+https://carbium.sh/skill/quote.md. Two refusals of its own: `fee_payer_short`, the payer holds less than
+`payerMaxLamports` and a wallet's rent minimum (fund it), or is no plain wallet; and `gasless_out_short`, the user
+would keep some SOL but less than that minimum: on a swap from SOL, sell all of it or leave the minimum.
 
 Quote with `quote`. The old REST path `GET /cq1/quote` is no longer offered, and with it went `cq1_quote` (sync and
 async) and the `Cq1Quote`, `Cq1RouteStep` and `Cq1SwapInfo` types; to move off it, see "Moving off `GET /cq1/quote`" in

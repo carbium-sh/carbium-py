@@ -267,6 +267,7 @@ def test_swap_keeps_its_types_beside_swap_sponsored_and_its_answer_names_what_th
     hints = typing.get_type_hints
     for client_type in (Carbium, AsyncCarbium):
         assert hints(client_type.swap)["fee_payer"] == (str | None) and hints(client_type.swap_sponsored)["payer"] is str
+        assert set(inspect.signature(client_type.swap_sponsored).parameters) - {"payer"} == set(inspect.signature(client_type.swap).parameters) - {"fee_payer"}
     assert hints(SwapParams)["fee_payer"] == (str | None)
     answer = hints(Swap)
     assert (answer["repaid"], answer["payerAccounts"]) == (typing.Literal[False], list[SwapPayerAccount])
