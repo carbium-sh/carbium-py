@@ -5,7 +5,7 @@ from typing import Any, Callable, Sequence
 
 import httpx
 
-from ._gen import METHODS, AsyncRpcMethods, RpcMethods
+from ._gen import METHODS, AsyncRpcMethods, Base58, Number, RpcMethods, Swap, _named
 from .errors import CarbiumError
 from .transport import DEFAULT_ENDPOINT, AsyncTransport, Call, Transport
 
@@ -13,6 +13,11 @@ from .transport import DEFAULT_ENDPOINT, AsyncTransport, Call, Transport
 def _served(method: str) -> None:
     if method not in METHODS:
         raise CarbiumError("request", f"{method} is not a method the services serve", code=-32601, method=method)
+
+
+def _sponsored(quote_id: str, user_pubkey: Base58, payer: Base58, price: Number | None) -> dict[str, Any]:
+    """swap's params with a payer that is not paid back. swap() and SwapParams keep fee_payer a plain key: typed code reads it back."""
+    return _named({"quote_id": quote_id, "user_pubkey": user_pubkey, "compute_unit_price_micro_lamports": price, "fee_payer": {"key": payer, "repaid": False}})
 
 
 class Carbium(RpcMethods):
@@ -24,6 +29,12 @@ class Carbium(RpcMethods):
 
     def _call(self, method: str, params: Any) -> Any:
         return self._transport.call(method, params)
+
+    def swap_sponsored(self, *, quote_id: str, user_pubkey: Base58, payer: Base58, compute_unit_price_micro_lamports: Number | None = None) -> Swap:
+        """One swap call for a swap your app pays for, on any pair: payer is your app's own wallet. It covers the network fee
+        and the rents and is not paid back; repaid, networkFeeLamports, lendLamports, payerMaxLamports and payerAccounts in the
+        answer say what that can cost it. The payer signs key 0, the user key 1."""
+        return self._call("swap", _sponsored(quote_id, user_pubkey, payer, compute_unit_price_micro_lamports))
 
     def rpc(self, method: str, params: Any = None) -> Any:
         """Calls a served method by its wire name, with params as the service takes them."""
@@ -56,6 +67,9 @@ class AsyncCarbium(AsyncRpcMethods):
 
     async def _call(self, method: str, params: Any) -> Any:
         return await self._transport.call(method, params)
+
+    async def swap_sponsored(self, *, quote_id: str, user_pubkey: Base58, payer: Base58, compute_unit_price_micro_lamports: Number | None = None) -> Swap:
+        return await self._call("swap", _sponsored(quote_id, user_pubkey, payer, compute_unit_price_micro_lamports))
 
     async def rpc(self, method: str, params: Any = None) -> Any:
         _served(method)

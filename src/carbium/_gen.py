@@ -592,6 +592,11 @@ class Swap(TypedDict):
     feePayer: NotRequired[Base58]
     gaslessAdvanceLamports: NotRequired[str]
     gaslessReimburseLamports: NotRequired[str]
+    repaid: NotRequired[Literal[False]]
+    networkFeeLamports: NotRequired[str]
+    lendLamports: NotRequired[str]
+    payerMaxLamports: NotRequired[str]
+    payerAccounts: NotRequired[list[SwapPayerAccount]]
 
 class SwapRouteRerouted(TypedDict):
     why: str
@@ -605,6 +610,12 @@ class SwapParams(TypedDict):
     user_pubkey: Base58
     compute_unit_price_micro_lamports: NotRequired[Number | None]
     fee_payer: NotRequired[Base58 | None]
+
+class SwapPayerAccount(TypedDict):
+    address: Base58
+    owner: Base58
+    mint: Base58
+    lamports: str
 
 class TokenAccountsFilterValue0(TypedDict):
     mint: Base58

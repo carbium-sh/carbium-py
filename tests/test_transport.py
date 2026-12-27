@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import copy
 import email.utils
+import inspect
 import json
 import pickle
 import sys
@@ -644,6 +645,30 @@ def test_a_quote_sends_the_signing_wallet_usd_and_xmm_and_a_swap_sends_its_fee_p
         {"src_mint": SOL, "dst_mint": USDC, "amount_in": 1, "slippage_bps": 50, "user_pubkey": SYSTEM, "usd": True, "xmm": 0},
         {"quote_id": "q", "user_pubkey": SYSTEM, "fee_payer": SYSTEM},
     ]
+
+
+PAYER, USER = "cqVSBkuQq8HkkY81uuVbSJGMvV2YJ1inQawDdGjC9P8", "HA7t8N44QvoyGyLMYH7NhgiNFeVeUsYQGhtGgMPoQmKa"
+# Two recorded answers of the exchange as the service renders them, their transactions cut: one names an account the payer opens, one none.
+SPONSORED = [json.loads(text) for text in (
+    '''{"transaction":"AQ==","blockhash":"Cvr8SMJ22TF5WtLCbJ9yHoJkj83gR419RxqCXRuRpU6R","lastValidBlockHeight":464358718,"minAmountOut":"296837","computeUnitLimit":193889,"priorityFeeLamports":"1939","rentLamports":"754475","ataCreates":1,"swapTag":1,"feePayer":"cqVSBkuQq8HkkY81uuVbSJGMvV2YJ1inQawDdGjC9P8","repaid":false,"networkFeeLamports":"11939","lendLamports":"754475","payerMaxLamports":"1520889","payerAccounts":[{"address":"DUwis9V8SX7rt8qUNQCNX8YNPpjD448XDkDs1Ubuo2zw","owner":"HA7t8N44QvoyGyLMYH7NhgiNFeVeUsYQGhtGgMPoQmKa","mint":"EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v","lamports":"754475"}],"feeSkipped":"waived"}''',
+    '''{"transaction":"AQ==","blockhash":"7QRzYixq3d2Sw5XD3aHQjuqTE47JDns6FkFLBjMG9a8X","lastValidBlockHeight":464358655,"minAmountOut":"296951","computeUnitLimit":222639,"priorityFeeLamports":"2226","rentLamports":"754475","ataCreates":1,"txVersion":1,"feePayer":"cqVSBkuQq8HkkY81uuVbSJGMvV2YJ1inQawDdGjC9P8","repaid":false,"networkFeeLamports":"12226","lendLamports":"754475","payerMaxLamports":"766701","payerAccounts":[],"feeSkipped":"waived"}''')]
+
+
+@pytest.mark.parametrize("client_type", [Carbium, AsyncCarbium])
+def test_swap_sponsored_sends_a_payer_that_is_not_repaid_and_reads_back_what_it_can_cost(planted, client_type):
+    for answer in SPONSORED:
+        planted.answer(200, ok(answer))
+    c = client_type(KEY, endpoint=planted.url)
+    ask = lambda **more: (lambda out: asyncio.run(out) if inspect.isawaitable(out) else out)(c.swap_sponsored(quote_id="q", user_pubkey=USER, payer=PAYER, **more))
+    swap = ask()
+    assert (swap["feePayer"], swap["repaid"], swap["networkFeeLamports"], swap["lendLamports"], swap["payerMaxLamports"]) == (PAYER, False, "11939", "754475", "1520889")
+    assert [(a["address"], a["owner"], a["mint"], a["lamports"]) for a in swap["payerAccounts"]] == [
+        ("DUwis9V8SX7rt8qUNQCNX8YNPpjD448XDkDs1Ubuo2zw", USER, "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", "754475")]
+    assert ask(compute_unit_price_micro_lamports=10_000) == SPONSORED[1]
+    payer = {"key": PAYER, "repaid": False}
+    assert [(r["json"]["method"], r["json"]["params"]) for r in planted.requests] == [
+        ("swap", {"quote_id": "q", "user_pubkey": USER, "fee_payer": payer}),
+        ("swap", {"quote_id": "q", "user_pubkey": USER, "compute_unit_price_micro_lamports": 10_000, "fee_payer": payer})]
 
 
 def attribute_walk(root, depth: int = 4) -> list:
