@@ -129,8 +129,8 @@ a 502 `response too large`, a 504 `upstream_slow` and the 503s that say no quote
 (`quote upstream not configured`, `swap upstream not configured`, `quote plane upstream not configured`). A hint over
 `max_hint_ms` (30 s by default) is not waited for: the error comes back at once with it in `retry_after_ms`.
 `send_transaction`, 401, 402 (credits exhausted), 403, bad params (apart from `get_transactions_for_address`'s `-32602`
-"the walk read no history", which is retried), unknown methods and every answer marked `retryable: false` are never
-retried. In a batch only the elements refused with `HISTORY_INDEX_UNAVAILABLE` or `das upstream timed out` are sent again,
+"the walk read no history", which is retried unless it names a token filter: then check the address, the commitment and
+the pagination token), unknown methods and every answer marked `retryable: false` are never retried. In a batch only the elements refused with `HISTORY_INDEX_UNAVAILABLE` or `das upstream timed out` are sent again,
 under the same limits and never when the batch holds a `sendTransaction`; what still fails comes back as that element's
 own error. `Carbium(retry=False)` turns retries off; `max_attempts` lowers the attempt count. The account, DCA and token
 clients never retry: they hand back `retryable` and `retry_after_ms` (an account 429 is retryable when it carries

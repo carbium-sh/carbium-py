@@ -540,6 +540,16 @@ def test_bad_params_are_sent_once_but_a_walk_that_read_no_history_is_sent_again(
     assert [r["json"]["method"] for r in planted.requests] == ["getTransactionsForAddress"] * 3 and 250 <= planted.gaps_ms[1] < 850, planted.gaps_ms
 
 
+def test_a_walk_that_read_no_history_the_message_decides_not_the_filter(planted):
+    stays = "the walk read no history: a token filter's pages come from the address history index, and it has none for this request. Check the address, the commitment (confirmed or finalized) and the paginationToken, which is a signature an earlier page of this method returned"
+    passes = "the walk read no history: the validator answered no page within the walk's time budget, or answered an error. Retry; if it persists, check the address and paginationToken"
+    planted.answer(200, err(-32602, stays)).answer(200, err(-32602, passes)).answer(200, ok({"data": []}))
+    c, wallet = client(planted), {"filters": {"tokenAccounts": "balanceChanged"}}
+    e = failure(lambda: c.get_transactions_for_address(ADDRESS, wallet))
+    assert (len(planted.requests), e.kind, e.code, e.retryable) == (1, "request", -32602, False)
+    assert c.get_transactions_for_address(ADDRESS, wallet) == {"data": []} and len(planted.requests) == 3
+
+
 def test_an_endpoint_that_is_not_an_http_address_is_refused_at_construction():
     for bad in ("http://[::1", "ftp://x", "https://", "not a url", "http://exa\x00mple.com"):
         for make in (lambda: Carbium(KEY, endpoint=bad), lambda: CarbiumAccount(ACCT, base_url=bad), lambda: CarbiumDca(base_url=bad), lambda: CarbiumTokens(base_url=bad)):

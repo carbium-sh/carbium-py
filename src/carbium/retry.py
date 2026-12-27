@@ -59,8 +59,8 @@ def decide_retry(
         return Plan(1000, 4000, 4)
     if status != 200 or reason:
         return None
-    if code == -32602 and message.startswith("the walk read no history"):
-        return STANDARD
+    if code == -32602 and message.startswith("the walk read no history"):  # with a token filter named, the same words stay true on every try
+        return None if message.startswith("the walk read no history: a token filter") else STANDARD
     if code == -32016:
         slot = data.get("contextSlot") if isinstance(data, dict) else None
         number = lambda value: isinstance(value, (int, float)) and not isinstance(value, bool)
