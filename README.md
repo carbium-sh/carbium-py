@@ -272,7 +272,10 @@ connection. Methods, inputs, answers, errors, retries and the timeout are the on
 `health` go to services.carbium.sh:2053 with the key as `x-api-key` metadata; every other call, a batch, and a call with a
 parameter the contract does not hold (an older name such as `dexes`, say) go over HTTP as before. When the `Carbium` client
 has an `endpoint` of its own, all calls stay on it unless you also name a gRPC address, `carbon_quotes(endpoint=...)`: the
-four calls and their key then go to that one. gRPC's own `GRPC_TRACE` logging prints metadata, so leave it off while a key
+four calls and their key then go to that one. `carbon_quotes(proxy=..., verify=...)` and httpx's other options are for the
+calls that go over HTTP, not for the gRPC connection; that one follows `HTTPS_PROXY`, `ALL_PROXY`, `NO_PROXY`,
+`SSL_CERT_FILE` and `SSL_CERT_DIR`, and only an http:// proxy carries it: with any other it connects directly. In a process
+forked after its parent used the asyncio client, that client sends everything over HTTP. gRPC's own `GRPC_TRACE` logging prints metadata, so leave it off while a key
 is in use. The contract is at https://carbium.sh/proto/carbium/quotes/v1/quotes.proto.
 
 ## Webhooks

@@ -481,6 +481,130 @@ def test_a_proxy_of_the_environment_still_carries_what_stays_on_http(kind, fake,
     assert planted.routes == ["POST http://localhost:9/"]
 
 
+class Proxy(Relay):
+    """An HTTP proxy that opens tunnels: it writes down who asked for which, and refuses what it cannot reach."""
+
+    def __init__(self) -> None:
+        self.asked = []
+        super().__init__(0)
+        self.address = self.url.removeprefix("http://")
+
+    def _accept(self) -> None:
+        while True:
+            try:
+                near, _ = self.listener.accept()
+            except OSError:
+                return
+            head = b""
+            while not head.endswith(b"\r\n\r\n") and (byte := near.recv(1)):
+                head += byte
+            self.asked.append(head.split(b"\r\n")[0].decode().rsplit(" ", 1)[0])
+            try:
+                far = socket.create_connection(("127.0.0.1", int(head.split()[1].rsplit(b":", 1)[1])))
+            except OSError:
+                near.sendall(b"HTTP/1.1 502 Bad Gateway\r\n\r\n")
+                near.close()
+                continue
+            near.sendall(b"HTTP/1.1 200 OK\r\n\r\n")
+            for a, b in ((near, far), (far, near)):
+                threading.Thread(target=self._pass, args=(a, b, threading.Event()), daemon=True).start()
+
+
+@pytest.fixture
+def proxy(monkeypatch):
+    for name in ("http_proxy", "https_proxy", "all_proxy", "no_proxy", "grpc_proxy", "no_grpc_proxy"):
+        monkeypatch.delenv(name, raising=False)
+        monkeypatch.delenv(name.upper(), raising=False)
+    server = Proxy()
+    yield server
+    server.listener.close()
+
+
+@pytest.mark.parametrize("env, tunnels", [
+    ({}, False), ({"HTTPS_PROXY": "http://{}"}, True), ({"https_proxy": "{}"}, True), ({"ALL_PROXY": "http://{}"}, True), ({"all_proxy": "http://{}"}, True),
+    ({"http_proxy": "http://{}"}, False), ({"https_proxy": "http://{}", "NO_PROXY": "localhost"}, False), ({"https_proxy": "http://{}", "no_proxy": "localhost"}, False),
+], ids=lambda value: " ".join(value) if isinstance(value, dict) else "")
+def test_grpc_takes_the_proxy_httpx_takes(env, tunnels, proxy, monkeypatch):
+    for name, value in env.items():
+        monkeypatch.setenv(name, value.format(proxy.address))
+    with socket.create_server(("127.0.0.1", 0)) as listener:
+        port = listener.getsockname()[1]
+    with pytest.raises(httpx.HTTPError):
+        httpx.get(f"https://localhost:{port}")
+    assert proxy.asked == [f"CONNECT localhost:{port}"] * tunnels
+    proxy.asked.clear()
+    assert failure("blocking", "health", quotes=f"https://localhost:{port}", max_attempts=1)["kind"] == "transport"
+    assert set(proxy.asked) == ({f"CONNECT localhost:{port}"} if tunnels else set())
+
+
+@both
+def test_a_call_arrives_through_an_http_proxy(kind, fake, proxy, monkeypatch):
+    monkeypatch.setenv("HTTP_PROXY", proxy.url)
+    assert ask(kind, "health", quotes=fake.url)["ok"] is True and proxy.asked == [f"CONNECT 127.0.0.1:{fake.port}"]
+
+
+def test_httpxs_own_options_are_kept_for_the_calls_that_go_over_http(planted):
+    planted.answer(200, ok(7), times=2)
+    with carbon_quotes(headers={"x-mine": "1"}) as http:
+        Carbium(endpoint=planted.url, http_client=http).get_slot()
+
+    async def main():
+        async with async_carbon_quotes(headers={"x-mine": "1"}) as http:
+            await AsyncCarbium(endpoint=planted.url, http_client=http).get_slot()
+    asyncio.run(main())
+    assert [request["headers"].get("x-mine") for request in planted.requests] == ["1", "1"]
+
+
+@pytest.mark.skipif(not hasattr(os, "fork"), reason="needs os.fork")
+def test_after_a_fork_the_asyncio_client_answers_over_http_when_the_parent_used_grpc(fake, planted):
+    """grpc.aio's own thread does not live on in the child: a call over gRPC there hung past every timeout."""
+    planted.answer(200, ok({"ok": "over http"}), times=2)
+    child = subprocess.run([sys.executable, "-W", "ignore", "-c", f"""
+import asyncio, os, signal
+from carbium import AsyncCarbium
+from carbium.quotes import async_carbon_quotes
+def client():
+    return AsyncCarbium(endpoint={planted.url!r}, http_client=async_carbon_quotes(endpoint={fake.url!r}), timeout=3, max_attempts=1)
+kept = client()
+print(asyncio.run(kept.health())["ok"], flush=True)
+if os.fork() == 0:
+    signal.alarm(15)
+    for each in (kept, client()):  # the parent's, and one made in the child
+        print(asyncio.run(each.health())["ok"], flush=True)
+    os._exit(0)
+print(os.waitstatus_to_exitcode(os.wait()[1]))
+"""], capture_output=True, text=True, timeout=60)
+    assert child.stdout.split("\n") == ["True", "over http", "over http", "0", ""], child.stderr
+    assert len(fake.calls) == 1
+
+
+@both
+def test_an_answer_that_cannot_be_read_is_no_answer(kind, fake, planted, waits):
+    fake.play = b"\xff\xff\xff"
+    error = failure(kind, "health", endpoint=planted.url, quotes=fake.url)
+    assert (error["kind"], error["http_status"], len(fake.calls)) == ("transport", 0, 4)
+
+
+def test_a_close_in_another_thread_ends_a_call_with_an_error_of_httpx(fake):
+    http = carbon_quotes(endpoint=fake.url)
+    asked = http._wire.asked
+    http._wire.asked = lambda request: (asked(request), http.close())[0]  # closed after the first look, before the dial
+    with pytest.raises(RuntimeError, match="closed"):
+        Carbium(http_client=http).health()
+    assert http._channel is None
+
+    http = carbon_quotes(endpoint=fake.url)
+    dial = http._wire.channel
+
+    def closed_under_the_call(kind):
+        channel = dial(kind)
+        return SimpleNamespace(close=channel.close, unary_unary=lambda *args, **options: (http.close(), channel.unary_unary(*args, **options))[1])
+    http._wire.channel = closed_under_the_call
+    with pytest.raises(CarbiumError) as caught:
+        Carbium(http_client=http, retry=False).health()
+    assert caught.value.kind == "transport" and "closed during the call" in caught.value.message
+
+
 @pytest.mark.skipif(shutil.which("openssl") is None, reason="the certificate is made with openssl")
 @both
 def test_tls_trusts_what_the_http_client_trusts(kind, tmp_path, monkeypatch):
@@ -491,6 +615,13 @@ def test_tls_trusts_what_the_http_client_trusts(kind, tmp_path, monkeypatch):
     assert failure(kind, "health", quotes=url, max_attempts=1)["kind"] == "transport" and server.calls == []
     monkeypatch.setenv("SSL_CERT_FILE", str(tmp_path / "c.pem"))
     assert ask(kind, "health", quotes=url)["ok"] is True
+    monkeypatch.delenv("SSL_CERT_FILE")
+    monkeypatch.setenv("SSL_CERT_DIR", str(tmp_path))  # the key beside the certificate is passed over
+    assert ask(kind, "health", quotes=url)["ok"] is True
+    (tmp_path / "none").mkdir()
+    monkeypatch.setenv("SSL_CERT_DIR", f"{tmp_path / 'none'}{os.pathsep}{tmp_path / 'missing'}")
+    error = failure(kind, "health", quotes=url)
+    assert error["kind"] == "request" and "SSL_CERT_DIR" in error["message"]
     server.server.stop(0)
 
 

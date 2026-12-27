@@ -8,10 +8,13 @@ from __future__ import annotations
 import asyncio
 import base64
 import json
+import os
 import re
 import ssl
 import threading
+from pathlib import Path
 from typing import Any, Callable, NamedTuple
+from urllib.request import getproxies, proxy_bypass
 
 import httpx
 
@@ -42,6 +45,17 @@ def _modules() -> tuple[Any, Any]:
     else:
         return grpc, quotes_pb2
     raise failure
+
+
+def _roots() -> bytes:
+    """The certificates httpx trusts, SSL_CERT_FILE and SSL_CERT_DIR included."""
+    roots = "".join(ssl.DER_cert_to_PEM_cert(cert) for cert in httpx.create_ssl_context().get_ca_certs(binary_form=True))
+    if not roots:  # a directory is read during a handshake only, so its context lists none
+        files = (file for folder in os.environ.get("SSL_CERT_DIR", "").split(os.pathsep) if folder for file in Path(folder).glob("*") if file.is_file() and os.access(file, os.R_OK))
+        roots = "\n".join(text for file in files if "BEGIN CERTIFICATE" in (text := file.read_text(errors="replace")))
+    if not roots:
+        raise CarbiumError("request", "there is no certificate to trust: SSL_CERT_DIR names a directory that holds none")
+    return roots.encode()
 
 
 # Which calls fit the contract. A call that does not is sent over HTTP, where the service refuses it in its own words.
@@ -182,21 +196,23 @@ class _Wire:
         # The channel dials the host that was checked, as parsed, never the text after "://".
         host = f"[{url.host}]" if ":" in url.host else url.host
         self.target = f"dns:///{host}:{url.port or (443 if url.scheme == 'https' else 80)}"
-        self.tls = url.scheme == "https"
+        self.host, self.tls = url.host, url.scheme == "https"
         self.given = endpoint is not None
 
     def channel(self, kind: Any) -> Any:
         """A channel of grpc or of grpc.aio. It never sends a call again itself, and dials again soon after a failure, as
-        the HTTP client does at each attempt. It trusts the certificates httpx trusts, SSL_CERT_FILE included."""
-        options = [("grpc.max_receive_message_length", MAX_MESSAGE), ("grpc.enable_retries", 0),
+        the HTTP client does at each attempt. It takes the proxy httpx takes from the environment."""
+        options: list[tuple[str, Any]] = [("grpc.max_receive_message_length", MAX_MESSAGE), ("grpc.enable_retries", 0),
                    ("grpc.initial_reconnect_backoff_ms", 100), ("grpc.max_reconnect_backoff_ms", 1000),
                    ("grpc.keepalive_time_ms", PING_AFTER_MS), ("grpc.keepalive_timeout_ms", PING_TIMEOUT_MS),
                    ("grpc.http2.ping_timeout_ms", PING_TIMEOUT_MS),  # grpc 1.85 and 1.86 never start the timer of the line above: 60 s
                    ("grpc.http2.max_pings_without_data", 0)]  # by default the third ping of a silent call waits a minute
+        proxies = getproxies()
+        proxy = None if proxy_bypass(self.host) else proxies.get("https" if self.tls else "http") or proxies.get("all")
+        options.append(("grpc.http_proxy", proxy if "://" in proxy else f"http://{proxy}") if proxy else ("grpc.enable_http_proxy", 0))
         if not self.tls:
             return kind.insecure_channel(self.target, options)
-        roots = "".join(ssl.DER_cert_to_PEM_cert(cert) for cert in httpx.create_ssl_context().get_ca_certs(binary_form=True))
-        return kind.secure_channel(self.target, self.grpc.ssl_channel_credentials(roots.encode() or None), options)
+        return kind.secure_channel(self.target, self.grpc.ssl_channel_credentials(_roots()), options)
 
     def asked(self, request: httpx.Request) -> _Asked | None:
         """The gRPC call for this request, or None when it goes over HTTP. Without an endpoint of its own only calls to
@@ -255,8 +271,8 @@ class _Wire:
 
 
 class _Client(httpx.Client):
-    def __init__(self, wire: _Wire) -> None:
-        super().__init__()
+    def __init__(self, wire: _Wire, **options: Any) -> None:
+        super().__init__(**options)
         self._wire = wire
         self._channel: Any = None
         self._dial = threading.Lock()
@@ -266,19 +282,27 @@ class _Client(httpx.Client):
         if asked is None:
             return super().send(request, **options)
         with self._dial:
-            if self._channel is None:
+            if self._channel is None and not self.is_closed:
                 self._channel = self._wire.channel(self._wire.grpc)
-        call = self._channel.unary_unary(asked.path, request_serializer=type(asked.message).SerializeToString, response_deserializer=asked.reads)
+            channel = self._channel
+        if channel is None:  # closed meanwhile in another thread: httpx says so
+            return super().send(request, **options)
         try:
+            call = channel.unary_unary(asked.path, request_serializer=type(asked.message).SerializeToString, response_deserializer=asked.reads)
             message, done = call.with_call(asked.message, timeout=asked.timeout, metadata=asked.metadata)
         except self._wire.grpc.RpcError as e:
             error = e
+        except ValueError:  # what a closed channel raises
+            if not self.is_closed:
+                raise
+            raise httpx.ReadError("the client was closed during the call", request=request) from None
         else:
             return self._wire.answer(asked, message, done.initial_metadata(), done.trailing_metadata())
         return self._wire.refusal(asked, error)
 
     def _hang_up(self) -> None:
-        channel, self._channel = self._channel, None
+        with self._dial:
+            channel, self._channel = self._channel, None
         if channel is not None:
             channel.close()
 
@@ -291,22 +315,30 @@ class _Client(httpx.Client):
         self._hang_up()
 
 
+_aio_pid: int | None = None  # the process that first opened a channel of grpc.aio
+
+
 class _AsyncClient(httpx.AsyncClient):
-    def __init__(self, wire: _Wire) -> None:
-        super().__init__()
+    def __init__(self, wire: _Wire, **options: Any) -> None:
+        super().__init__(**options)
         self._wire = wire
         self._channel: Any = None
         self._loop: Any = None  # the event loop the channel belongs to
 
     async def send(self, request: httpx.Request, **options: Any) -> httpx.Response:
-        asked = None if self.is_closed else self._wire.asked(request)
+        global _aio_pid
+        # After a fork grpc.aio lacks the thread that ends its calls: they would hang past every timeout.
+        asked = None if self.is_closed or _aio_pid not in (None, os.getpid()) else self._wire.asked(request)
         if asked is None:
             return await super().send(request, **options)
         loop = asyncio.get_running_loop()
         if self._channel is None or self._loop is not loop:
             self._channel, self._loop = self._wire.channel(self._wire.grpc.aio), loop
+            _aio_pid = os.getpid()
         call = self._channel.unary_unary(asked.path, request_serializer=type(asked.message).SerializeToString, response_deserializer=asked.reads)(
             asked.message, timeout=asked.timeout, metadata=asked.metadata)
+        error: Any = None
+        lost = "the answer could not be read"
         try:
             message = await call
         except self._wire.grpc.RpcError as e:
@@ -315,12 +347,13 @@ class _AsyncClient(httpx.AsyncClient):
             task = asyncio.current_task()
             if task is None or task.cancelling():
                 raise
-            error = None  # nobody cancelled this task: aclose() ended the call
+            lost = "the client was closed during the call"  # nobody cancelled this task: aclose() did
         else:
-            return self._wire.answer(asked, message, await call.initial_metadata(), await call.trailing_metadata())
+            if message is not None:  # None: bytes that are no message
+                return self._wire.answer(asked, message, await call.initial_metadata(), await call.trailing_metadata())
         del call  # an error's frames would keep it, and a call that is kept keeps the connection open past aclose()
         if error is None:
-            raise httpx.ReadError("the client was closed during the call", request=request)
+            raise httpx.ReadError(lost, request=request)
         return self._wire.refusal(asked, error)
 
     async def _hang_up(self) -> None:
@@ -337,13 +370,14 @@ class _AsyncClient(httpx.AsyncClient):
         await self._hang_up()
 
 
-def carbon_quotes(*, endpoint: str | None = None) -> httpx.Client:
+def carbon_quotes(*, endpoint: str | None = None, **options: Any) -> httpx.Client:
     """An HTTP client for Carbium(key, http_client=...) that carries quote, swap, prices and health over gRPC. Close it
     yourself: Carbium does not close a client it was given. endpoint: another gRPC address than services.carbium.sh:2053;
-    the four calls then go there whatever the Carbium client's own endpoint is, with its key."""
-    return _Client(_Wire(endpoint))
+    the four calls then go there whatever the Carbium client's own endpoint is, with its key. options: httpx.Client's own,
+    for the calls that go over HTTP."""
+    return _Client(_Wire(endpoint), **options)
 
 
-def async_carbon_quotes(*, endpoint: str | None = None) -> httpx.AsyncClient:
+def async_carbon_quotes(*, endpoint: str | None = None, **options: Any) -> httpx.AsyncClient:
     """The same for AsyncCarbium. It connects at the first call, in the event loop of that call."""
-    return _AsyncClient(_Wire(endpoint))
+    return _AsyncClient(_Wire(endpoint), **options)
