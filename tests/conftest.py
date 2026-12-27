@@ -97,9 +97,10 @@ class FakeSocketServer:
     handshakes, and can refuse handshakes, close every socket with a code, or send a notification."""
 
     def __init__(self, refuse: tuple[int, dict] | tuple[int, dict, str] | None = None, refuse_first: int | None = None, ack_delay: float = 0, refuse_numbers: set[int] | None = None,
-                 with_ack: tuple[str, object] | None = None, with_ack_on: set[int] | None = None, refuse_binds: int = 0, bind_error: dict | None = None) -> None:
-        """with_ack: a (method, result) notification written in the same write as each subscribe's acknowledgement, on
-        the connections numbered in with_ack_on (all when None)."""
+                 with_ack: tuple[str, object] | None = None, with_ack_on: set[int] | None = None, refuse_binds: int = 0, bind_error: dict | None = None, open_delay: float = 0, unsubscribe_delay: float = 0, cap: int | None = None, refuse_binds_on: int | None = None) -> None:
+        """with_ack: a (method, result) notification written in the same write as the acknowledgement of each subscribe of
+        its kind, on the connections numbered in with_ack_on (all when None). cap: more connections than this at a time are refused."""
+        self.open_delay, self.unsubscribe_delay, self.cap, self.refuse_binds_on = open_delay, unsubscribe_delay, cap, refuse_binds_on
         self.refuse, self.refuse_first, self.ack_delay, self.refuse_numbers = refuse, refuse_first, ack_delay, refuse_numbers
         self.with_ack, self.with_ack_on = with_ack, with_ack_on
         self.refuse_binds, self.refused = refuse_binds, 0  # the first refuse_binds subscribes get bind_error, else -32005 with an 800 ms hint
@@ -122,8 +123,13 @@ class FakeSocketServer:
         self.server.close()
         await self.server.wait_closed()
 
-    def _process(self, connection, request):
+    async def _process(self, connection, request):
+        import asyncio
+
+        await asyncio.sleep(self.open_delay)
         self.handshakes.append(request)
+        if self.cap is not None and len(self.sockets) >= self.cap:
+            return connection.respond(429, "refused\n")
         number = len(self.handshakes)
         if self.refuse and (self.refuse_first is None or number <= self.refuse_first) and (self.refuse_numbers is None or number in self.refuse_numbers):
             response = connection.respond(self.refuse[0], self.refuse[2] if len(self.refuse) > 2 else "refused\n")
@@ -159,7 +165,7 @@ class FakeSocketServer:
             async for raw in ws:
                 msg = json.loads(raw)
                 self.received.append({"method": msg["method"], **({"params": msg["params"]} if "params" in msg else {})})
-                if msg["method"].endswith("Subscribe") and self.refused < self.refuse_binds:
+                if msg["method"].endswith("Subscribe") and self.refused < self.refuse_binds and self.refuse_binds_on in (None, number):
                     self.subscribes.append((number, msg["method"]))
                     self.refused += 1
                     await reply({"jsonrpc": "2.0", "id": msg["id"], "error": self.bind_error}, 0)
@@ -167,10 +173,10 @@ class FakeSocketServer:
                     self.subscribes.append((number, msg["method"]))
                     self.next_id += 1
                     ack = {"jsonrpc": "2.0", "id": msg["id"], "result": self.next_id - 1}
-                    together = self.with_ack and (self.with_ack_on is None or number in self.with_ack_on)
+                    together = self.with_ack and self.with_ack[0].removesuffix("Notification") == msg["method"].removesuffix("Subscribe") and (self.with_ack_on is None or number in self.with_ack_on)
                     asyncio.get_running_loop().create_task(ack_and_notify(ack, self.ack_delay) if together else reply(ack, self.ack_delay))
                 else:
-                    await reply({"jsonrpc": "2.0", "id": msg["id"], "result": True}, 0)
+                    asyncio.get_running_loop().create_task(reply({"jsonrpc": "2.0", "id": msg["id"], "result": True}, self.unsubscribe_delay))
         except ConnectionClosed:
             pass
         finally:

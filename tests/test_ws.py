@@ -3,6 +3,7 @@ The cases port the TypeScript SDK's ws tests."""
 from __future__ import annotations
 
 import asyncio
+import gc
 import json
 import logging
 import time
@@ -505,3 +506,204 @@ def test_an_empty_mints_list_reaches_the_server_as_an_empty_list_not_as_the_whol
             await socket.close()
 
     run(main)
+
+
+DONE = ("signatureNotification", {"context": {"slot": 2}, "value": {"err": None}})
+REFUSED = {"code": -32602, "message": "invalid pubkey"}
+SIG = "5" * 64
+CLOSED = ["connecting", "open", "idle"]
+
+
+def with_socket(run_it, **server):
+    """Runs a test with a planted server, a socket on it, and the states and reseeds it tells."""
+    async def main():
+        async with FakeSocketServer(**server) as f:
+            states, reseeds = [], []
+            socket = CarbiumSocket(KEY, url=f.url, _random=lambda: 0, on_state=lambda s, _: states.append(s), on_reseed=reseeds.append)
+            await run_it(f, socket, states, reseeds)
+            await socket.close()
+
+    run(main)
+
+
+async def told(socket) -> None:
+    """One signature watched to its message, the way a program waits for it."""
+    done = asyncio.get_running_loop().create_future()
+    socket.signature_subscribe(SIG, done.set_result)
+    await done
+
+
+@pytest.mark.parametrize("ending", ["message", "raising callback", "refusal", "left while connecting", "unsubscribe given up"])
+def test_a_last_subscription_that_ends_without_an_unsubscribe_answered_gives_the_connection_back(ending):
+    async def case(f, socket, states, reseeds):
+        if ending == "message":
+            sub = socket.signature_subscribe(SIG, lambda n: None)
+            await sub.ready
+            await sub.unsubscribe()
+        elif ending == "raising callback":
+            asyncio.get_running_loop().set_exception_handler(lambda loop, context: None)
+            await socket.signature_subscribe(SIG, lambda n: 1 / 0).ready
+        elif ending == "refusal":
+            with pytest.raises(CarbiumError):
+                await socket.account_subscribe("x", lambda n: None).ready
+        elif ending == "left while connecting":
+            sub = socket.slot_subscribe(lambda n: None)
+            await until(lambda: socket.state == "connecting")
+            await sub.unsubscribe()
+        else:
+            sub = socket.slot_subscribe(lambda n: None)
+            await sub.ready
+            with pytest.raises(asyncio.TimeoutError):
+                await asyncio.wait_for(sub.unsubscribe(), 0.05)
+        await until(lambda: f.connections == 1 and not f.sockets and socket.state == "idle", 2)
+        assert (states, socket.size) == (CLOSED, 0)
+
+    with_socket(case, with_ack=DONE, refuse_binds=ending == "refusal", bind_error=REFUSED, open_delay=0.1, unsubscribe_delay=5 if ending == "unsubscribe given up" else 0)
+
+
+def test_an_unsubscribe_in_backoff_makes_no_new_connection_and_one_before_the_first_step_makes_none():
+    async def case(f, socket, states, reseeds):
+        await socket.slot_subscribe(lambda n: None).unsubscribe()
+        await asyncio.sleep(0.1)
+        assert (f.handshakes, states) == ([], [])
+        sub = socket.slot_subscribe(lambda n: None)
+        await sub.ready
+        await f.close_all(1012, "stream_gap_reseed_required")
+        await until(lambda: socket.state == "backoff")
+        await sub.unsubscribe()
+        await until(lambda: socket.state == "idle", 2)
+        await asyncio.sleep(0.1)
+        assert (states, f.connections, reseeds) == (["connecting", "open", "backoff", "idle"], 1, [])
+        await socket.slot_subscribe(lambda n: None).ready  # the gap is still told to the next one
+        await until(lambda: len(reseeds) == 1, 1)
+        assert reseeds[0]["gap"] is True
+
+    with_socket(case)
+
+
+def test_a_socket_with_a_live_subscription_stays_open_when_others_end():
+    async def case(f, socket, states, reseeds):
+        with pytest.raises(CarbiumError):  # the first subscribe is refused, while the second is on its way
+            refused, slots = socket.account_subscribe("x", lambda n: None), []
+            live = socket.slot_subscribe(slots.append)
+            await refused.ready
+        await told(socket)
+        await socket.root_subscribe(lambda n: None).unsubscribe()
+        await asyncio.sleep(0.8)
+        await f.notify(await live.ready, "slotNotification", {"slot": 9, "parent": 8, "root": 7})
+        await until(lambda: len(slots) == 1, 1)
+        assert (states, len(f.sockets)) == (["connecting", "open"], 1)
+
+    with_socket(case, with_ack=DONE, refuse_binds=1, bind_error=REFUSED)
+
+
+def test_signatures_watched_one_after_another_share_a_connection():
+    async def case(f, socket, states, reseeds):
+        again = asyncio.get_running_loop().create_future()
+        socket.signature_subscribe(SIG, lambda n: socket.signature_subscribe(SIG, again.set_result))
+        await again
+        for _ in range(4):
+            await told(socket)
+            await asyncio.sleep(0.15)
+        assert (states, f.connections) == (["connecting", "open"], 1)
+        # Past the wait each watch opens the socket again; nothing was subscribed meanwhile, so there is nothing to re-read.
+        await until(lambda: socket.state == "idle", 2)
+        await told(socket)
+        await asyncio.sleep(0.05)
+        assert (states, f.connections, reseeds) == ([*CLOSED, "connecting", "open"], 2, [])
+
+    with_socket(case, with_ack=DONE)
+
+
+def test_a_subscribe_during_and_after_our_own_close_waits_for_no_backoff_and_tells_on_reseed():
+    async def case(f, socket, states, reseeds):
+        lost = []
+        asyncio.get_running_loop().set_exception_handler(lambda loop, context: lost.append(context["message"]))
+        sub = socket.slot_subscribe(lambda n: None)
+        await sub.ready
+        leaving = asyncio.ensure_future(sub.unsubscribe())
+        while socket._ws.state.name == "OPEN":
+            await asyncio.sleep(0)
+        assert (socket.state, socket._ws.state.name) == ("open", "CLOSING")
+        began = time.monotonic()
+        sub = socket.slot_subscribe(lambda n: None)
+        await sub.ready
+        assert time.monotonic() - began < 0.2, "the 0.25 s and more of a lost connection"
+        await leaving
+        await until(lambda: len(reseeds) == 1, 1)
+        await sub.unsubscribe()
+        await socket.slot_subscribe(lambda n: None).ready
+        await until(lambda: len(reseeds) == 2, 1)
+        gc.collect()
+        assert (f.connections, lost) == (3, [])
+
+    with_socket(case)
+
+
+def test_a_subscribe_from_on_error_ends_the_wait_and_its_next_drop_is_told():
+    async def case(f, socket, states, reseeds):
+        socket._on_error = lambda e: socket.root_subscribe(lambda n: None)
+        await socket.slot_subscribe(lambda n: None).ready
+        await f.close_all(1012, "service restart")
+        await until(lambda: f.received and f.received[-1]["method"] == "rootSubscribe")
+        await asyncio.sleep(0.7)  # past the wait that began when the last one was refused
+        assert (socket.state, len(f.sockets), len(reseeds)) == ("open", 1, 1)
+        await f.close_all(1012, "service restart")
+        await until(lambda: len(reseeds) == 2, 2)
+
+    with_socket(case, refuse_binds=1, refuse_binds_on=2, bind_error=REFUSED)
+
+
+def test_a_server_gone_silent_holds_neither_the_last_unsubscribe_nor_the_next_subscribe():
+    async def case(f, socket, states, reseeds):
+        sub = socket.slot_subscribe(lambda n: None)
+        await sub.ready
+        for ws in f.sockets:
+            ws.transport.pause_reading()  # it reads neither the Unsubscribe nor the close
+        socket._attempt = 5  # as a drop the end of this connection would wait 8 s and more
+        began = time.monotonic()
+        leaving = asyncio.ensure_future(sub.unsubscribe())
+        await until(lambda: socket._let_go, 2)
+        await socket.slot_subscribe(lambda n: None).ready
+        await leaving
+        assert time.monotonic() - began < 4 and f.connections == 2
+
+    with_socket(case)
+
+
+def test_a_server_close_that_crosses_our_own_keeps_its_wait_and_a_later_close_its_own():
+    async def case(f, socket, states, reseeds):
+        sub = socket.slot_subscribe(lambda n: None)
+        await sub.ready
+        ws, close = socket._ws, socket._ws.close
+
+        async def crossed(code, reason):
+            await f.close_all(1013, "delivery_overload_retry")
+            await close(code, reason)
+
+        ws.close = crossed
+        began = time.monotonic()
+        leaving = asyncio.ensure_future(sub.unsubscribe())
+        while not socket._let_go:
+            await asyncio.sleep(0)
+        await socket.slot_subscribe(lambda n: None).ready
+        assert time.monotonic() - began >= 0.95, "the second a 1013 asks for"
+        await leaving
+        began = time.monotonic()
+        await f.close_all(1000, "")
+        await until(lambda: f.connections == 3)
+        assert time.monotonic() - began >= 0.2, "a drop, not our own close"
+
+    with_socket(case)
+
+
+def test_twelve_sockets_each_unsubscribed_when_it_has_what_it_wants_stay_under_a_cap_of_five_connections():
+    async def case(f, socket, states, reseeds):
+        for _ in range(12):
+            sub = CarbiumSocket(KEY, url=f.url).slot_subscribe(lambda n: None)
+            await sub.ready
+            await asyncio.sleep(0.02)
+            await sub.unsubscribe()
+        assert (f.connections, len(f.handshakes)) == (12, 12)
+
+    with_socket(case, cap=5)

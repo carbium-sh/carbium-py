@@ -176,7 +176,9 @@ binds every live subscription again after 1013, 1012, 1001 and network drops, re
 it waits a minute and tries once more; a handshake refused with 429 waits its `Retry-After`. Nothing is replayed by the
 server after a disconnect: `on_reseed` fires after every reconnect so you re-read what you may have missed
 (`info["gap"]` is true after `stream_gap_reseed_required`). `signature_subscribe` fires once; after a reconnect, check
-`getSignatureStatuses`.
+`getSignatureStatuses`. With no subscription left the socket closes its connection: at once after the last
+`unsubscribe()`, half a second later when the last one ended by itself (the one message of `signature_subscribe`, a
+refusal); the next subscribe opens it again.
 
 ## Carbon Stream (Yellowstone gRPC, asyncio)
 
