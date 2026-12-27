@@ -16,7 +16,7 @@ class Planted:
         handler = self._handler()
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
         self.url = f"http://127.0.0.1:{self.server.server_address[1]}"
-        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        threading.Thread(target=self.server.serve_forever, args=(0.02,), daemon=True).start()
 
     def answer(self, status: int = 200, body=None, headers: dict | None = None, raw: str | None = None, delay: float = 0, times: int = 1,
                content_type: str = "application/json", stall: float = 0) -> "Planted":
@@ -53,8 +53,7 @@ class Planted:
                 try:
                     self.send_response(step["status"])
                     self.send_header("content-type", step["type"])
-                    self.send_header("x-request-id", f"rid-{n}")
-                    for key, value in step["headers"].items():
+                    for key, value in {"x-request-id": f"rid-{n}", **step["headers"]}.items():
                         self.send_header(key, value)
                     if not step["stall"]:
                         self.send_header("content-length", str(len(payload.encode())))

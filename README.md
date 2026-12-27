@@ -15,8 +15,8 @@ pip install carbium
 ```
 
 On Debian and Ubuntu, `sudo apt install python3-venv` comes first. Carbon Stream needs the extra: `pip install
-'carbium[stream]'`. To update: `pip install -U carbium`; each version's notes are at
-https://github.com/carbium-sh/carbium-py/releases.
+'carbium[stream]'`, and quotes over gRPC `pip install 'carbium[quotes]'`. To update: `pip install -U carbium`; each version's
+notes are at https://github.com/carbium-sh/carbium-py/releases.
 
 ## Quick start
 
@@ -249,6 +249,31 @@ function is refused, so hand slow work to your own task or queue. An exception f
 raised from `live.done`. The key travels as `x-token` metadata; gRPC's own `GRPC_TRACE` logging prints metadata, so
 leave it off while a key is in use. The generated messages come from the upstream Yellowstone protos (Apache-2.0): see
 `carbium/_geyser/NOTICE`.
+
+## Carbon Quotes (quote, swap, prices and health over gRPC)
+
+The same four calls can go over gRPC. Install the extra, `pip install 'carbium[quotes]'` (grpcio and protobuf), and give
+the client this HTTP client; nothing else in your code changes:
+
+```python
+import os
+
+from carbium import Carbium
+from carbium.quotes import carbon_quotes
+
+with carbon_quotes() as http:
+    carbium = Carbium(os.environ.get("CARBIUM_KEY"), http_client=http)
+    quote = carbium.quote(src_mint=SOL, dst_mint=USDC, amount_in=100_000_000, slippage_bps=50)
+```
+
+For asyncio it is `AsyncCarbium(key, http_client=async_carbon_quotes())`, closed with `async with` or `aclose()`. Close it
+yourself: a client does not close an `http_client` you gave it. Keep one for the life of your program, as it holds one
+connection. Methods, inputs, answers, errors, retries and the timeout are the ones above. `quote`, `swap`, `prices` and
+`health` go to services.carbium.sh:2053 with the key as `x-api-key` metadata; every other call, a batch, and a call with a
+parameter the contract does not hold (an older name such as `dexes`, say) go over HTTP as before. When the `Carbium` client
+has an `endpoint` of its own, all calls stay on it unless you also name a gRPC address, `carbon_quotes(endpoint=...)`: the
+four calls and their key then go to that one. gRPC's own `GRPC_TRACE` logging prints metadata, so leave it off while a key
+is in use. The contract is at https://carbium.sh/proto/carbium/quotes/v1/quotes.proto.
 
 ## Webhooks
 
