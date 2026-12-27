@@ -48,7 +48,7 @@ class Fake(grpc.GenericRpcHandler):
 
     def __init__(self, port: int = 0, credentials=None) -> None:
         self.play, self.calls = HEALTH, []
-        self.server = grpc.server(ThreadPoolExecutor(8), handlers=[self], options=[("grpc.max_send_message_length", -1), ("grpc.so_reuseport", 0)])
+        self.server = grpc.server(ThreadPoolExecutor(8), handlers=[self], options=[("grpc.max_send_message_length", -1), ("grpc.so_reuseport", 0), ("grpc.http2.max_ping_strikes", 0)])
         self.port = self.server.add_secure_port(f"localhost:{port}", credentials) if credentials else self.server.add_insecure_port(f"127.0.0.1:{port}")
         self.server.start()
         self.url = f"http://127.0.0.1:{self.port}"
@@ -351,6 +351,72 @@ def test_closing_the_client_ends_its_connection(how):
             assert await asyncio.to_thread(server.ended.wait, 5)
         asyncio.run(main())
     server.listener.close()
+
+
+class Relay:
+    """Passes bytes between a client and a server until freeze(): the connections open then stay open and fall silent, as
+    behind a router that forgot them. Later ones work."""
+
+    def __init__(self, port: int) -> None:
+        self.port, self.opened = port, []
+        self.listener = socket.create_server(("127.0.0.1", 0))
+        self.url = f"http://127.0.0.1:{self.listener.getsockname()[1]}"
+        threading.Thread(target=self._accept, daemon=True).start()
+
+    def _accept(self) -> None:
+        while True:
+            try:
+                near, _ = self.listener.accept()
+            except OSError:
+                return
+            far, silent = socket.create_connection(("127.0.0.1", self.port)), threading.Event()
+            self.opened.append(silent)
+            for a, b in ((near, far), (far, near)):
+                threading.Thread(target=self._pass, args=(a, b, silent), daemon=True).start()
+
+    def _pass(self, a: socket.socket, b: socket.socket, silent: threading.Event) -> None:
+        try:
+            while data := a.recv(65536):
+                if not silent.is_set():
+                    b.sendall(data)
+            if not silent.is_set():
+                b.shutdown(socket.SHUT_WR)
+        except OSError:
+            pass
+
+    def freeze(self) -> None:
+        for silent in self.opened:
+            silent.set()
+
+
+@both
+def test_a_connection_that_falls_silent_during_a_call_is_dropped_and_the_next_call_gets_a_new_one(kind, fake, monkeypatch):
+    """The connection answers pings for 4 s first: gRPC holds the third ping of a silent call back unless told not to."""
+    monkeypatch.setattr("carbium.quotes.PING_AFTER_MS", 300)
+    monkeypatch.setattr("carbium.quotes.PING_TIMEOUT_MS", 2000)
+    relay, over = Relay(fake.port), threading.Event()
+    fake.play = lambda context: HEALTH if len(fake.calls) != 2 else over.wait(25) and HEALTH
+
+    async def main():
+        http = (carbon_quotes if kind == "blocking" else async_carbon_quotes)(endpoint=relay.url)
+        make = Carbium if kind == "blocking" else AsyncCarbium
+
+        async def health(**options):
+            client = make(http_client=http, timeout=20, **options)
+            return client.health() if kind == "blocking" else await client.health()
+        assert (await health())["ok"] is True and len(relay.opened) == 1
+        threading.Timer(4, relay.freeze).start()
+        started = time.monotonic()
+        with pytest.raises(CarbiumError) as caught:
+            await health(retry=False)
+        took = time.monotonic() - started
+        assert (caught.value.kind, caught.value.http_status, caught.value.retryable) == ("transport", 0, True)
+        assert "timed out" not in caught.value.message and 4 <= took < 14, (caught.value.message, took)
+        assert (await health())["ok"] is True and len(relay.opened) == 2  # with its retry: a call made in that very moment can still get the dying connection
+        http.close() if kind == "blocking" else await http.aclose()
+    asyncio.run(main())
+    over.set()
+    relay.listener.close()
 
 
 @both

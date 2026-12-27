@@ -20,6 +20,8 @@ from .errors import CarbiumError
 
 DEFAULT_ENDPOINT = "https://services.carbium.sh:2053"
 MAX_MESSAGE = 64 * 2**20  # the whole price table is one message
+PING_AFTER_MS = 30_000  # a call that hears nothing this long asks whether the connection still lives
+PING_TIMEOUT_MS = 10_000  # and drops it when no answer comes: the call failed, the next attempt connects again
 _HOST = "services.carbium.sh"
 _U64 = 2**64 - 1
 _EXTRA = "Carbon Quotes needs the quotes extra: pip install 'carbium[quotes]'"
@@ -187,7 +189,10 @@ class _Wire:
         """A channel of grpc or of grpc.aio. It never sends a call again itself, and dials again soon after a failure, as
         the HTTP client does at each attempt. It trusts the certificates httpx trusts, SSL_CERT_FILE included."""
         options = [("grpc.max_receive_message_length", MAX_MESSAGE), ("grpc.enable_retries", 0),
-                   ("grpc.initial_reconnect_backoff_ms", 100), ("grpc.max_reconnect_backoff_ms", 1000)]
+                   ("grpc.initial_reconnect_backoff_ms", 100), ("grpc.max_reconnect_backoff_ms", 1000),
+                   ("grpc.keepalive_time_ms", PING_AFTER_MS), ("grpc.keepalive_timeout_ms", PING_TIMEOUT_MS),
+                   ("grpc.http2.ping_timeout_ms", PING_TIMEOUT_MS),  # grpc 1.85 and 1.86 never start the timer of the line above: 60 s
+                   ("grpc.http2.max_pings_without_data", 0)]  # by default the third ping of a silent call waits a minute
         if not self.tls:
             return kind.insecure_channel(self.target, options)
         roots = "".join(ssl.DER_cert_to_PEM_cert(cert) for cert in httpx.create_ssl_context().get_ca_certs(binary_form=True))
