@@ -23,10 +23,12 @@ DEFAULT_URL = "wss://services.carbium.sh"
 _KEY = re.compile(r"^c_serv_[A-Za-z0-9]+$")
 _RETRY_REASONS = {"RATE_LIMITED", "LOAD_SHED", "FREE_SUBNET_LIMITED", "FREE_TIER_BUSY", "CREDITS_PENDING"}
 _BIND_BATCH = 32
+_LINGER_S = 0.5  # how long a socket whose last subscription ended by itself stays open for the next one
 # The handshake refusal of a key whose paid term ended, before the account moved to Free (the guide's handshake
 # refusals): the account moves to Free within about a minute and the key works then, so wait that long and try once more.
 _TERM_ENDED = "api key suspended: the plan term ended; renew on the dashboard"
 _TERM_ENDED_WAIT_MS = 60_000
+_CLOSE_S = 1  # how long our own close waits for the server's
 _MAX_MESSAGE = 100 * 2**20  # a full block notification can run to many megabytes
 
 Callback = Callable[[Any], None]
@@ -80,9 +82,9 @@ def _rpc_error(method: str, error: dict[str, Any]) -> CarbiumError:
                         retry_after_ms=server_hint_ms({}, data), method=method, data=data)
 
 
-def _quiet(ready: asyncio.Future[int]) -> None:
-    if not ready.cancelled():
-        ready.exception()  # a refusal nobody awaited is not reported as lost
+def _quiet(answer: asyncio.Future[Any]) -> None:
+    if not answer.cancelled():
+        answer.exception()  # a refusal nobody awaited is not reported as lost
 
 
 class CarbiumSocket:
@@ -90,7 +92,9 @@ class CarbiumSocket:
     never in the address. Callbacks: on_reseed(info) after every reconnect once all is bound again (info["gap"] is
     true after close 1012 stream_gap_reseed_required); on_fatal(error) once, when the socket gives up (a key refusal,
     except a first handshake refused because the plan term ended: it waits a minute and tries once more); on_error(error)
-    for a subscription refused when bound again; on_state(state, info). Notification callbacks run in the loop."""
+    for a subscription refused when bound again; on_state(state, info). Notification callbacks run in the loop.
+    With no subscription left the socket closes its connection, at once when you unsubscribed the last one, half a second
+    later when it ended by itself (signatureSubscribe's one message, a refusal); the next subscribe opens it again."""
 
     def __init__(self, api_key: str | None = None, *, url: str = DEFAULT_URL, on_reseed: Callback | None = None,
                  on_fatal: Callable[[CarbiumError], None] | None = None, on_error: Callable[[CarbiumError], None] | None = None,
@@ -117,6 +121,7 @@ class CarbiumSocket:
         self._task: asyncio.Task[None] | None = None
         self._tasks: set[asyncio.Task[Any]] = set()
         self._last_close: tuple[int, str] = (0, "")
+        self._let_go = False  # this connection closes because nobody is subscribed
         self._gap = False  # a stream gap was announced and on_reseed has not told the caller yet
 
     @property
@@ -225,11 +230,16 @@ class CarbiumSocket:
 
     async def _connections(self) -> None:
         while True:
+            if not self._handles:  # they left before the connection was tried, or during a backoff
+                self._task = None  # a subscribe from here on starts a new connection
+                if self.state != "idle":
+                    self._set_state("idle")
+                return
             self._set_state("connecting")
             hint = None
             try:
                 headers = {"x-api-key": self._key.reveal()} if self._key else None  # built for this handshake only
-                ws = await _connect(self.url, additional_headers=headers, logger=_LOG, max_size=_MAX_MESSAGE)
+                ws = await _connect(self.url, additional_headers=headers, logger=_LOG, max_size=_MAX_MESSAGE, close_timeout=_CLOSE_S)
             except InvalidStatus as e:
                 status = e.response.status_code
                 if status == 401 and not self._term_ended_once and _TERM_ENDED in (e.response.body or b"").decode("utf-8", "replace"):
@@ -260,6 +270,7 @@ class CarbiumSocket:
         handles = list(self._handles.values())  # read before the open is announced: a subscribe from then on binds itself
         self._set_state("open")
         self._spawn(self._after_open(ws, reconnect, handles))
+        self._linger()  # the last one may have left while this connection opened
         try:
             async for raw in ws:
                 self._on_message(raw)
@@ -313,6 +324,7 @@ class CarbiumSocket:
             raise CarbiumError("socket", "the socket is not open", method=method)
         call_id, self._next_id = self._next_id, self._next_id + 1
         future: asyncio.Future[Any] = asyncio.get_running_loop().create_future()
+        future.add_done_callback(_quiet)  # the close may answer it before the send below has failed
         self._pending[call_id] = (method, future, handle, ws)
         frame: dict[str, Any] = {"jsonrpc": "2.0", "id": call_id, "method": method}
         if params:
@@ -341,6 +353,23 @@ class CarbiumSocket:
     def _forget(self, handle: _Handle) -> None:
         for local in [k for k, h in self._handles.items() if h is handle]:
             del self._handles[local]
+        self._linger()
+
+    def _linger(self) -> None:
+        """The last subscription ended by itself: closes the connection unless a new one comes within _LINGER_S."""
+        if not self._handles and self.state == "open":
+            self._spawn(self._close_later(self._ws, self._next_local))
+
+    async def _close_later(self, ws: ClientConnection | None, last: int) -> None:
+        await asyncio.sleep(_LINGER_S)
+        if ws is self._ws and last == self._next_local and self.state == "open":  # last: no subscribe came since
+            self._ever_opened = False  # nobody was subscribed for a while, so the next open is no reconnect to re-read state after
+            await self._close_if_empty()
+
+    async def _close_if_empty(self) -> None:
+        if not self._handles and self.state == "open" and self._ws is not None:
+            self._let_go = True
+            await self._ws.close(1000, "no subscriptions")
 
     async def _bind(self, handle: _Handle) -> None:
         if handle.binding:
@@ -399,11 +428,17 @@ class CarbiumSocket:
         if handle.server_id is not None:
             self._by_server.pop(handle.server_id, None)
             if self.state == "open":
-                await self._request_quietly(_unsubscribe_name(handle.method), [handle.server_id])
+                try:
+                    async with asyncio.timeout(None if self._handles else _LINGER_S):  # the close tells a silent server too
+                        await self._request_quietly(_unsubscribe_name(handle.method), [handle.server_id])
+                except TimeoutError:
+                    pass
+                except asyncio.CancelledError:  # the caller stopped waiting for the answer
+                    self._spawn(self._close_if_empty())
+                    raise
         if not handle.ready.done():
             handle.ready.set_exception(CarbiumError("socket", "unsubscribed before the acknowledgement", method=handle.method))
-        if not self._handles and self.state == "open" and self._ws is not None:
-            await self._ws.close(1000, "no subscriptions")
+        await self._close_if_empty()
 
     def _die(self, error: CarbiumError) -> None:
         self._fatal = error
@@ -430,6 +465,7 @@ class CarbiumSocket:
             # that close after bytes it has delivered
             self._credits_pending_closes = 0
         self._ws = None
+        let_go, self._let_go = self._let_go and code in (1000, 1006), False  # 1006: the server never answered our close
         dropped = CarbiumError("socket", f"socket closed {code} {reason}".strip(), code=code, reason=reason or None)
         for _, future, _, _ in self._pending.values():
             if not future.done():
@@ -446,6 +482,8 @@ class CarbiumSocket:
             self._task = None  # a subscribe from here on starts a new connection
             self._set_state("idle", {"code": code, "reason": reason})
             return None
+        if let_go:
+            return 0.0  # a subscribe came while our own close was under way
         r = self._random()
         if code == 1008 and reason.startswith("key_"):
             return self._die(CarbiumError("auth", f"the server closed the socket: {reason}; a human must fix the key", code=1008, reason=reason))
