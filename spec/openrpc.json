@@ -4,10 +4,14 @@
   "title": "carbium services JSON-RPC",
   "version": "0.1.0",
   "description": "Every JSON-RPC method served at services.carbium.sh: Solana RPC, DAS, the quote API and the WebSocket subscriptions. Send the API key in the x-api-key header.",
+  "contact": {
+   "name": "Carbium",
+   "url": "https://carbium.sh"
+  },
   "license": {
    "name": "MIT"
   },
-  "x-sdk-commit": "06e5c17b6e21b66a88ec08c9ba849ac3c3ef4f5a"
+  "x-sdk-commit": "c03cd20e20a7377cee4b2eb9a636b5acc7e781fd"
  },
  "servers": [
   {
@@ -4410,11 +4414,10 @@
    "examples": [
     {
      "name": "example",
-     "description": "Replace each value in angle brackets with your own.",
      "params": [
       {
        "name": "signature",
-       "value": "<signature>"
+       "value": "KYxbvAvaSSqwi2UVd3ECxVE3yFXj2vbVdwvdusygr4nsCZW4RnxWrBUnpdfpBMZUm5vX2EC7ij1kmQL2gsKhk1X"
       },
       {
        "name": "config",
@@ -6716,7 +6719,10 @@
       ]
      },
      "commission": {
-      "type": "number"
+      "type": [
+       "number",
+       "null"
+      ]
      }
     },
     "required": [
@@ -7741,29 +7747,36 @@
       "$ref": "#/components/schemas/LoadedAddresses"
      },
      "returnData": {
-      "type": "object",
-      "properties": {
-       "programId": {
-        "$ref": "#/components/schemas/Base58"
-       },
-       "data": {
-        "type": "array",
-        "minItems": 2,
-        "items": [
-         {
-          "$ref": "#/components/schemas/Base64"
+      "anyOf": [
+       {
+        "type": "object",
+        "properties": {
+         "programId": {
+          "$ref": "#/components/schemas/Base58"
          },
-         {
-          "type": "string",
-          "const": "base64"
+         "data": {
+          "type": "array",
+          "minItems": 2,
+          "items": [
+           {
+            "$ref": "#/components/schemas/Base64"
+           },
+           {
+            "type": "string",
+            "const": "base64"
+           }
+          ],
+          "maxItems": 2
          }
-        ],
-        "maxItems": 2
+        },
+        "required": [
+         "programId",
+         "data"
+        ]
+       },
+       {
+        "type": "null"
        }
-      },
-      "required": [
-       "programId",
-       "data"
       ]
      },
      "computeUnitsConsumed": {
