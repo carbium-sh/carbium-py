@@ -11,7 +11,7 @@ echo "--- wheel contents"
 python -m zipfile -l /pkg/carbium-*.whl | awk 'NR > 1 {print $1}' | sort > files.txt
 cat files.txt
 grep -qx 'carbium/py.typed' files.txt || { echo "the wheel holds no py.typed"; exit 1; }
-if grep -vE '^(carbium/([A-Za-z_]+\.py|py\.typed)?|carbium/_geyser/([A-Za-z0-9_]+\.pyi?|LICENSE|NOTICE)?|carbium-[0-9.]+\.dist-info/[A-Za-z/._-]*)$' files.txt; then echo "unexpected file in the wheel"; exit 1; fi
+if grep -vE '^(carbium/([A-Za-z_]+\.py|py\.typed)?|carbium/_geyser/([A-Za-z0-9_]+\.pyi?|LICENSE|NOTICE)?|carbium/_quotes/([A-Za-z0-9_]+\.pyi?)?|carbium-[0-9.]+\.dist-info/[A-Za-z/._-]*)$' files.txt; then echo "unexpected file in the wheel"; exit 1; fi
 grep -qx 'carbium/_geyser/NOTICE' files.txt || { echo "the wheel holds no NOTICE for the generated stream modules"; exit 1; }
 if grep -E '(^|/)(tests?/|scripts/|conftest\.py|test_[^/]*\.py)' files.txt; then echo "a test or script file in the wheel"; exit 1; fi
 version=$(python -c "import carbium; print(carbium.__version__)")
@@ -31,8 +31,9 @@ else
   # that has used them up, the limit's own refusal is the other answer the quick start can print
   echo "$out" | grep -qE '^(blockhash |rate_limit 429 -32005 PUBLIC_LIMITED )' || { echo "with no key the quick start must print the blockhash, or the public limit's refusal"; exit 1; }
 fi
-echo "--- the stream extra"
+echo "--- the extras"
 if [ -n "${SMOKE_EXTRA:-}" ]; then
+  python -c "from carbium.quotes import carbon_quotes; carbon_quotes().close(); print('quotes extra loads')"
   python -c "import grpc, google.protobuf; from carbium._geyser import geyser_pb2_grpc; from carbium import CarbiumStream; print('stream extra loads: grpcio', grpc.__version__, 'protobuf', google.protobuf.__version__)"
 else
   python -c "
@@ -43,6 +44,14 @@ try:
 except carbium.CarbiumError as e:
     print(e.kind, e.message)
 " | tee stream.txt
+  python -c "
+import carbium, carbium.quotes
+try:
+    carbium.quotes.carbon_quotes()
+except carbium.CarbiumError as e:
+    print(e.kind, e.message)
+" | tee quotes.txt
+  grep -q "^request Carbon Quotes needs the quotes extra: pip install 'carbium\[quotes\]'" quotes.txt || { echo "without the extra carbon_quotes must name it"; exit 1; }
   grep -q "^stream Carbon Stream needs the stream extra: pip install 'carbium\[stream\]'" stream.txt || { echo "without the extra the stream must name it"; exit 1; }
 fi
 echo "smoke ok on $(python --version)${SMOKE_EXTRA:+ with the $SMOKE_EXTRA extra}"
