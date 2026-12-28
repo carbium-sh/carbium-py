@@ -321,6 +321,9 @@ before sending it, a request error with no code; the door's own answer to one is
 `getSupply`, `getLargestAccounts`, the fee extras, `getTransactionsForAddress`, `prices`, `health`, `quote` and `swap`
 never batch; a method the services do not serve is refused before it is sent; token `batch` takes up to 500 mints.
 
+Every JSON-RPC call over HTTP names this package and its version in the header `solana-client` (`python/carbium@<version>`), so that we
+can count which versions are in use. It holds no key and nothing about your app.
+
 ## Contributing
 
 Enable the leak check once per clone: `git config core.hooksPath hooks`.
