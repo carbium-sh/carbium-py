@@ -211,9 +211,11 @@ again within 30 s), and resumes from the last slot when the retained floor allow
 already saw: dedupe on `(slot, signature)`); when it cannot resume (confirmed or finalized commitment, no slot seen yet,
 a floor past the last slot or one that cannot be read, or no floor at all: nothing retained to replay), it re-seeds
 through `on_reseed` before it goes live. It stops on a key, plan, argument or credits refusal and raises it from
-`live.done`. Fields the service refuses (`token_accounts`, cuckoo filters, `include_update_parent`, `block_footer`) and
-a bare transaction filter are caught before any call. The seven unary calls (`get_slot`, `get_block_height`,
-`get_latest_blockhash`, `is_blockhash_valid`, `get_version`, `ping`, `subscribe_replay_info`) are on the same object.
+`live.done`. Fields the service refuses (`token_accounts`, cuckoo filters, `include_update_parent`, `block_footer`), a
+`transactions_status` filter that names no account and no signature (`account_exclude` alone does not count), and a
+`transactions` filter that names neither and sets neither `vote` nor `failed` are caught before any call. The seven
+unary calls (`get_slot`, `get_block_height`, `get_latest_blockhash`, `is_blockhash_valid`, `get_version`, `ping`,
+`subscribe_replay_info`) are on the same object.
 `on_update` is called, never awaited, and must not block (a reader that takes no frame for 10 s is cut): a coroutine
 function is refused, so hand slow work to your own task or queue. An exception from a handler stops the stream and is
 raised from `live.done`. The key travels as `x-token` metadata; gRPC's own `GRPC_TRACE` logging prints metadata, so

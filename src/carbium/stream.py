@@ -93,8 +93,11 @@ def build_request(filters: dict[str, Any]) -> Any:
             for field in ("token_accounts", "cuckoo_account_include"):
                 if f.HasField(field):
                     raise _refused(f"{kind}.{name}.{field}")
-            if f.ByteSize() == 0:
-                raise CarbiumError("request", f"{kind}.{name} is a bare transaction filter: name account_include, account_required, account_exclude, signature, vote or failed")
+            named = f.signature or f.account_include or f.account_required
+            if kind == "transactions_status" and not named:
+                raise CarbiumError("request", f"{kind}.{name} names no account and no signature: a status stream needs account_include, account_required or signature")
+            if not named and not f.HasField("vote") and not f.HasField("failed"):
+                raise CarbiumError("request", f"{kind}.{name} is a bare transaction filter: name account_include, account_required or signature, or set vote or failed")
     for name, f in request.blocks.items():
         if f.HasField("cuckoo_account_include"):
             raise _refused(f"blocks.{name}.cuckoo_account_include")
