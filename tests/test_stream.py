@@ -129,6 +129,10 @@ async def until(condition, seconds: float = 10) -> None:
     {"entry": {"e": {"include_update_parent": True}}},
     {"block_footer": {"f": {}}},
     {"transactions": {"bare": {}}},
+    {"transactions": {"t": {"account_exclude": ["x"]}}},
+    {"transactions_status": {"t": {"vote": False}}},
+    {"transactions_status": {"t": {"account_exclude": ["x"], "failed": False}}},
+    {"slots": {"s": {}}, "transactions_status": {"t": {"signature": ""}}},
     {"slots": {"s": {}}, "from_slot": 1, "commitment": "CONFIRMED"},
     {"slots": {"s": {}}, "not_a_field": 1},
 ])
@@ -136,6 +140,16 @@ def test_what_the_service_refuses_is_refused_before_anything_is_sent(filters):
     with pytest.raises(CarbiumError) as caught:
         build_request(filters)
     assert caught.value.kind == "request"
+
+
+def test_a_status_stream_needs_an_account_or_a_signature_and_the_refusal_says_so():
+    for named in ({"account_include": ["x"]}, {"account_required": ["x"]}, {"signature": "x"}):
+        build_request({"transactions_status": {"t": {**named, "vote": False}}, "transactions": {"t": named}})
+    build_request({"transactions": {"t": {"account_exclude": ["x"], "vote": False}, "u": {"failed": True}}})
+    with pytest.raises(CarbiumError, match="needs account_include, account_required or signature$"):
+        build_request({"transactions_status": {"t": {"vote": False}}})
+    with pytest.raises(CarbiumError, match="or set vote or failed$"):
+        build_request({"transactions": {"t": {"account_exclude": ["x"]}}})
 
 
 def test_the_whole_filter_set_goes_in_one_request_and_from_slot_is_kept_at_processed():

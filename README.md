@@ -91,8 +91,8 @@ A quote with no route under `maxAccounts` answers `-32055` (kind `route`): chang
 answer.
 
 Name the wallet that will sign with `user_pubkey=`: a wallet on Carbium's fee list is quoted with no router fee
-(`feeSkipped` is `"waived"` and `platformFee` absent) unless you ask an integrator fee. `xmm=0` keeps the xMM venue
-out of the route, and `usd=True` adds `srcAmountUsd` and `dstAmountUsd`, or `usdUnavailable`.
+(`feeSkipped` is `"waived"` and `platformFee` absent) unless you ask an integrator fee. `usd=True` adds `srcAmountUsd`
+and `dstAmountUsd`, or `usdUnavailable`.
 
 Check a swap transaction before your wallet signs it: a tampered answer can take more than the quote says. Sign only a
 version 0 transaction that your wallet alone signs and pays for and that holds nothing but a compute-unit limit and price
@@ -129,8 +129,8 @@ a 502 `response too large`, a 504 `upstream_slow` and the 503s that say no quote
 (`quote upstream not configured`, `swap upstream not configured`, `quote plane upstream not configured`). A hint over
 `max_hint_ms` (30 s by default) is not waited for: the error comes back at once with it in `retry_after_ms`.
 `send_transaction`, 401, 402 (credits exhausted), 403, bad params (apart from `get_transactions_for_address`'s `-32602`
-"the walk read no history", which is retried), unknown methods and every answer marked `retryable: false` are never
-retried. In a batch only the elements refused with `HISTORY_INDEX_UNAVAILABLE` or `das upstream timed out` are sent again,
+"the walk read no history", which is retried unless it names a token filter: then check the address, the commitment and
+the pagination token), unknown methods and every answer marked `retryable: false` are never retried. In a batch only the elements refused with `HISTORY_INDEX_UNAVAILABLE` or `das upstream timed out` are sent again,
 under the same limits and never when the batch holds a `sendTransaction`; what still fails comes back as that element's
 own error. `Carbium(retry=False)` turns retries off; `max_attempts` lowers the attempt count. The account, DCA and token
 clients never retry: they hand back `retryable` and `retry_after_ms` (an account 429 is retryable when it carries
@@ -211,9 +211,11 @@ again within 30 s), and resumes from the last slot when the retained floor allow
 already saw: dedupe on `(slot, signature)`); when it cannot resume (confirmed or finalized commitment, no slot seen yet,
 a floor past the last slot or one that cannot be read, or no floor at all: nothing retained to replay), it re-seeds
 through `on_reseed` before it goes live. It stops on a key, plan, argument or credits refusal and raises it from
-`live.done`. Fields the service refuses (`token_accounts`, cuckoo filters, `include_update_parent`, `block_footer`) and
-a bare transaction filter are caught before any call. The seven unary calls (`get_slot`, `get_block_height`,
-`get_latest_blockhash`, `is_blockhash_valid`, `get_version`, `ping`, `subscribe_replay_info`) are on the same object.
+`live.done`. Fields the service refuses (`token_accounts`, cuckoo filters, `include_update_parent`, `block_footer`), a
+`transactions_status` filter that names no account and no signature (`account_exclude` alone does not count), and a
+`transactions` filter that names neither and sets neither `vote` nor `failed` are caught before any call. The seven
+unary calls (`get_slot`, `get_block_height`, `get_latest_blockhash`, `is_blockhash_valid`, `get_version`, `ping`,
+`subscribe_replay_info`) are on the same object.
 `on_update` is called, never awaited, and must not block (a reader that takes no frame for 10 s is cut): a coroutine
 function is refused, so hand slow work to your own task or queue. An exception from a handler stops the stream and is
 raised from `live.done`. The key travels as `x-token` metadata; gRPC's own `GRPC_TRACE` logging prints metadata, so
