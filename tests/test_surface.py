@@ -229,7 +229,7 @@ def test_every_served_subscription_has_a_typed_call_and_nothing_else_does():
 def rest_problems(planted, client_type) -> list[str]:
     """The REST routes of the services endpoint: every public call of the RPC client that is not a JSON-RPC method."""
     rpc = {meta.python for meta in METHODS.values()}
-    names = [name for name in calls_of(client_type, ("close", "aclose", "rpc", "batch")) if name not in rpc]
+    names = [name for name in calls_of(client_type, ("close", "aclose", "rpc", "batch", "swap_sponsored")) if name not in rpc]
     routes = asyncio.run(http_routes(planted, [client_type("c_serv_" + "Count1234", endpoint=planted.url)], names=names))
     return route_problems(routes, SERVED["rest"])
 
@@ -259,6 +259,19 @@ def test_every_typed_call_and_every_typeddict_resolves_its_hints():
                 except Exception as e:
                     failed.append(f"{client_type.__name__}.{name}: {e}")
     assert failed == []
+
+
+def test_swap_keeps_its_types_beside_swap_sponsored_and_its_answer_names_what_the_payer_can_be_out():
+    from carbium._gen import Swap, SwapParams, SwapPayerAccount
+
+    hints = typing.get_type_hints
+    for client_type in (Carbium, AsyncCarbium):
+        assert hints(client_type.swap)["fee_payer"] == (str | None) and hints(client_type.swap_sponsored)["payer"] is str
+        assert set(inspect.signature(client_type.swap_sponsored).parameters) - {"payer"} == set(inspect.signature(client_type.swap).parameters) - {"fee_payer"}
+    assert hints(SwapParams)["fee_payer"] == (str | None)
+    answer = hints(Swap)
+    assert (answer["repaid"], answer["payerAccounts"]) == (typing.Literal[False], list[SwapPayerAccount])
+    assert {answer[name] for name in ("networkFeeLamports", "lendLamports", "payerMaxLamports")} == {str}
 
 
 def test_the_committed_rpc_calls_are_what_the_generator_makes_from_the_spec(tmp_path):

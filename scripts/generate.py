@@ -11,6 +11,12 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 doc = json.loads(Path(sys.argv[1]).read_text())
+# fee_payer's object form is swap_sponsored's alone (client.py): swap() and SwapParams keep the plain key typed code reads back.
+sponsor = doc["components"]["schemas"].pop("SwapSponsor")
+if sorted(sponsor["properties"]) != ["key", "repaid"]:
+    sys.exit("generate: SwapSponsor changed: update swap_sponsored in client.py first")
+for fields in (doc["components"]["schemas"]["SwapParams"]["properties"], {p["name"]: p["schema"] for m in doc["methods"] if m["name"] == "swap" for p in m["params"]}):
+    fields["fee_payer"]["anyOf"].remove({"$ref": "#/components/schemas/SwapSponsor"})
 target = Path(sys.argv[2]) if len(sys.argv) > 2 else ROOT / "src/carbium/_gen.py"
 schemas: dict[str, dict] = doc["components"]["schemas"]
 classes: dict[str, str] = {}  # name -> source of a TypedDict, in the order first needed

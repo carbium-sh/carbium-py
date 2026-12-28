@@ -1,13 +1,17 @@
 {
  "openrpc": "1.4.1",
  "info": {
-  "title": "carbium services JSON-RPC",
+  "title": "Carbium Solana JSON-RPC",
   "version": "0.1.0",
   "description": "Every JSON-RPC method served at services.carbium.sh: Solana RPC, DAS, the quote API and the WebSocket subscriptions. Send the API key in the x-api-key header.",
+  "contact": {
+   "name": "Carbium",
+   "url": "https://carbium.sh"
+  },
   "license": {
    "name": "MIT"
   },
-  "x-sdk-commit": "1709b92d6486c5eebe008d673d510936469bf3e7"
+  "x-sdk-commit": "605fd922daf10f8b72468046e57b96d0a6816b0c"
  },
  "servers": [
   {
@@ -3690,6 +3694,9 @@
         "$ref": "#/components/schemas/Base58"
        },
        {
+        "$ref": "#/components/schemas/SwapSponsor"
+       },
+       {
         "type": "null"
        }
       ]
@@ -4407,11 +4414,10 @@
    "examples": [
     {
      "name": "example",
-     "description": "Replace each value in angle brackets with your own.",
      "params": [
       {
        "name": "signature",
-       "value": "<signature>"
+       "value": "KYxbvAvaSSqwi2UVd3ECxVE3yFXj2vbVdwvdusygr4nsCZW4RnxWrBUnpdfpBMZUm5vX2EC7ij1kmQL2gsKhk1X"
       },
       {
        "name": "config",
@@ -6713,7 +6719,10 @@
       ]
      },
      "commission": {
-      "type": "number"
+      "type": [
+       "number",
+       "null"
+      ]
      }
     },
     "required": [
@@ -7372,6 +7381,25 @@
      },
      "gaslessReimburseLamports": {
       "type": "string"
+     },
+     "repaid": {
+      "type": "boolean",
+      "const": false
+     },
+     "networkFeeLamports": {
+      "type": "string"
+     },
+     "lendLamports": {
+      "type": "string"
+     },
+     "payerMaxLamports": {
+      "type": "string"
+     },
+     "payerAccounts": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/SwapPayerAccount"
+      }
      }
     },
     "required": [
@@ -7407,6 +7435,9 @@
         "$ref": "#/components/schemas/Base58"
        },
        {
+        "$ref": "#/components/schemas/SwapSponsor"
+       },
+       {
         "type": "null"
        }
       ]
@@ -7416,6 +7447,46 @@
      "quote_id",
      "user_pubkey"
     ]
+   },
+   "SwapPayerAccount": {
+    "type": "object",
+    "properties": {
+     "address": {
+      "$ref": "#/components/schemas/Base58"
+     },
+     "owner": {
+      "$ref": "#/components/schemas/Base58"
+     },
+     "mint": {
+      "$ref": "#/components/schemas/Base58"
+     },
+     "lamports": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "address",
+     "owner",
+     "mint",
+     "lamports"
+    ]
+   },
+   "SwapSponsor": {
+    "type": "object",
+    "properties": {
+     "key": {
+      "$ref": "#/components/schemas/Base58"
+     },
+     "repaid": {
+      "type": "boolean",
+      "const": false
+     }
+    },
+    "required": [
+     "key",
+     "repaid"
+    ],
+    "additionalProperties": false
    },
    "TokenAccountsFilter": {
     "anyOf": [
@@ -7676,29 +7747,36 @@
       "$ref": "#/components/schemas/LoadedAddresses"
      },
      "returnData": {
-      "type": "object",
-      "properties": {
-       "programId": {
-        "$ref": "#/components/schemas/Base58"
-       },
-       "data": {
-        "type": "array",
-        "minItems": 2,
-        "items": [
-         {
-          "$ref": "#/components/schemas/Base64"
+      "anyOf": [
+       {
+        "type": "object",
+        "properties": {
+         "programId": {
+          "$ref": "#/components/schemas/Base58"
          },
-         {
-          "type": "string",
-          "const": "base64"
+         "data": {
+          "type": "array",
+          "minItems": 2,
+          "items": [
+           {
+            "$ref": "#/components/schemas/Base64"
+           },
+           {
+            "type": "string",
+            "const": "base64"
+           }
+          ],
+          "maxItems": 2
          }
-        ],
-        "maxItems": 2
+        },
+        "required": [
+         "programId",
+         "data"
+        ]
+       },
+       {
+        "type": "null"
        }
-      },
-      "required": [
-       "programId",
-       "data"
       ]
      },
      "computeUnitsConsumed": {

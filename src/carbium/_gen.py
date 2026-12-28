@@ -453,7 +453,7 @@ class Reward(TypedDict):
     lamports: Number
     postBalance: Number
     rewardType: str | None
-    commission: NotRequired[Number]
+    commission: NotRequired[Number | None]
 
 class RouteLeg(TypedDict):
     hop: Number
@@ -592,6 +592,11 @@ class Swap(TypedDict):
     feePayer: NotRequired[Base58]
     gaslessAdvanceLamports: NotRequired[str]
     gaslessReimburseLamports: NotRequired[str]
+    repaid: NotRequired[Literal[False]]
+    networkFeeLamports: NotRequired[str]
+    lendLamports: NotRequired[str]
+    payerMaxLamports: NotRequired[str]
+    payerAccounts: NotRequired[list[SwapPayerAccount]]
 
 class SwapRouteRerouted(TypedDict):
     why: str
@@ -605,6 +610,12 @@ class SwapParams(TypedDict):
     user_pubkey: Base58
     compute_unit_price_micro_lamports: NotRequired[Number | None]
     fee_payer: NotRequired[Base58 | None]
+
+class SwapPayerAccount(TypedDict):
+    address: Base58
+    owner: Base58
+    mint: Base58
+    lamports: str
 
 class TokenAccountsFilterValue0(TypedDict):
     mint: Base58
@@ -654,13 +665,13 @@ class TransactionMeta(TypedDict):
     postTokenBalances: NotRequired[list[TokenBalance] | None]
     logMessages: NotRequired[list[str] | None]
     loadedAddresses: NotRequired[LoadedAddresses]
-    returnData: NotRequired[TransactionMetaReturnData]
+    returnData: NotRequired[TransactionMetaReturnData0 | None]
     computeUnitsConsumed: NotRequired[Number]
     costUnits: NotRequired[Number]
     rewards: NotRequired[list[Reward] | None]
     status: NotRequired[TransactionMetaStatus0 | TransactionMetaStatus1]
 
-class TransactionMetaReturnData(TypedDict):
+class TransactionMetaReturnData0(TypedDict):
     programId: Base58
     data: list[Base64 | Literal['base64']]
 
