@@ -91,8 +91,8 @@ A quote with no route under `maxAccounts` answers `-32055` (kind `route`): chang
 answer.
 
 Name the wallet that will sign with `user_pubkey=`: a wallet on Carbium's fee list is quoted with no router fee
-(`feeSkipped` is `"waived"` and `platformFee` absent) unless you ask an integrator fee. `xmm=0` keeps the xMM venue
-out of the route, and `usd=True` adds `srcAmountUsd` and `dstAmountUsd`, or `usdUnavailable`.
+(`feeSkipped` is `"waived"` and `platformFee` absent) unless you ask an integrator fee. `usd=True` adds `srcAmountUsd`
+and `dstAmountUsd`, or `usdUnavailable`.
 
 Check a swap transaction before your wallet signs it: a tampered answer can take more than the quote says. Sign only a
 version 0 transaction that your wallet alone signs and pays for and that holds nothing but a compute-unit limit and price
