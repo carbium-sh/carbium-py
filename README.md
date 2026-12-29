@@ -14,8 +14,9 @@ python3 -m venv .venv && . .venv/bin/activate
 pip install carbium
 ```
 
-Carbon Stream needs the extra: `pip install 'carbium[stream]'`. To update: `pip install -U carbium`; each version's
-notes are at https://github.com/carbium-sh/carbium-py/releases.
+On Debian and Ubuntu, `sudo apt install python3-venv` comes first. Carbon Stream needs the extra: `pip install
+'carbium[stream]'`. To update: `pip install -U carbium`; each version's notes are at
+https://github.com/carbium-sh/carbium-py/releases.
 
 ## Quick start
 
@@ -62,7 +63,9 @@ slot = carbium.rpc("getSlot", [{"commitment": "confirmed"}])
 # sendTransaction and two getBlock calls, DAS only with DAS.
 results = carbium.batch([("getSlot", []), ("getHealth", [])])
 
-# A transaction your own wallet signed, sent as base64. It is never sent twice.
+# A transaction your own wallet signed, sent as base64. It is never sent twice. With the package solders:
+# tx = VersionedTransaction.from_bytes(b64decode(swap["transaction"]))
+# signed_base64 = b64encode(bytes(VersionedTransaction(tx.message, [keypair]))).decode()
 signature = carbium.send_transaction(signed_base64, {"encoding": "base64"})
 
 # A quote, and one with an account cap (the transaction loads, or the router instruction lists, at most this many) and your own integrator fee.
