@@ -17,9 +17,60 @@ if sorted(sponsor["properties"]) != ["key", "repaid"]:
     sys.exit("generate: SwapSponsor changed: update swap_sponsored in client.py first")
 for fields in (doc["components"]["schemas"]["SwapParams"]["properties"], {p["name"]: p["schema"] for m in doc["methods"] if m["name"] == "swap" for p in m["params"]}):
     fields["fee_payer"]["anyOf"].remove({"$ref": "#/components/schemas/SwapSponsor"})
+# The spec says "number" for every number. A result's is whole, but for these; a param keeps int | float.
+FRACTIONS = {"InflationGovernor", "InflationRate.total", "InflationRate.validator", "InflationRate.foundation", "Prices.solUsd", "Prices.rows", "PriceNotification.solUsd",
+             "PriceNotification.rows", "PriorityFeeEstimate", "QnPriorityFeeLevels", "QnPriorityFees.recommended", "Quote.srcAmountUsd", "Quote.dstAmountUsd",
+             "QuoteHealth.tableAgeSecs", "QuoteHealth.quote_refusal_ratio", "Record_string_number", "TokenAmount.uiAmount", "TokenLargestAccount.uiAmount"}
 target = Path(sys.argv[2]) if len(sys.argv) > 2 else ROOT / "src/carbium/_gen.py"
 schemas: dict[str, dict] = doc["components"]["schemas"]
 classes: dict[str, str] = {}  # name -> source of a TypedDict, in the order first needed
+
+
+def whole(node: object, path: str) -> None:
+    """Makes the numbers under a result integers, but for FRACTIONS, which it empties as it meets them."""
+    if path in FRACTIONS:
+        FRACTIONS.remove(path)
+    elif isinstance(node, list):
+        for sub in node:
+            whole(sub, path)
+    elif isinstance(node, dict):
+        kind = node.get("type")
+        if kind == "number":
+            node["type"] = "integer"
+        elif isinstance(kind, list):
+            node["type"] = ["integer" if one == "number" else one for one in kind]
+        for key, sub in node.items():
+            for name, field in sub.items() if key == "properties" else [("", sub)]:
+                whole(field, f"{path}.{name}" if name else path)
+
+
+params = {name for name in schemas if name.endswith("Params")}  # these, and the schemas a param reaches
+todo = [[m["params"] for m in doc["methods"]]]
+while todo:
+    found = set(re.findall(r'#/components/schemas/(\w+)"', json.dumps(todo.pop()))) - params
+    params |= found
+    todo += [schemas[name] for name in found]
+for name in schemas.keys() - params:
+    whole(schemas[name], name)
+for method in doc["methods"]:
+    whole(method["result"], method["name"])
+if FRACTIONS:
+    sys.exit(f"generate: no result has {sorted(FRACTIONS)}")
+
+ref = lambda name: {"$ref": f"#/components/schemas/{name}"}
+for owner, field, name in (("Swap", "routeRerouted", "SwapRouteRerouted"), ("TransactionsForAddressConfig", "filters", "TransactionsForAddressConfigFilters")):
+    schemas[name] = schemas[owner]["properties"][field]  # named once: the types below share it
+    schemas[owner]["properties"][field] = ref(name)
+# swap_sponsored's answer: a swap that always says what it can cost the payer.
+schemas["SponsoredSwap"] = {**schemas["Swap"], "required": [*schemas["Swap"]["required"], "feePayer", "repaid", "networkFeeLamports", "lendLamports", "payerMaxLamports", "payerAccounts"]}
+# getTransactionsForAddress answers the rows transactionDetails asks for, signatures when left out: a config and a result for each.
+page, config = schemas["TransactionsForAddress"], schemas["TransactionsForAddressConfig"]
+signature, full = page["properties"]["data"]["items"]["anyOf"]
+schemas["TransactionsForAddressDataItem1"] = full
+for kind, row, needs in (("Signatures", signature, []), ("Full", ref("TransactionsForAddressDataItem1"), ["transactionDetails"])):
+    schemas[f"TransactionsForAddress{kind}"] = {**page, "properties": {**page["properties"], "data": {"type": "array", "items": row}}}
+    schemas[f"TransactionsForAddress{kind}Config"] = {**config, "properties": {**config["properties"], "transactionDetails": {"const": kind.lower()}}, "required": needs}
+schemas["TransactionsForAddress"] = {"anyOf": [ref("TransactionsForAddressSignatures"), ref("TransactionsForAddressFull")]}
 
 
 def plain(name: str) -> bool:
@@ -140,7 +191,13 @@ def method_source(method: dict, is_async: bool) -> str:
     else:
         params = f"_positional({', '.join(passed)})"
     head, call = ("async def", "await self._call") if is_async else ("def", "self._call")
-    return f'    {head} {snake(name)}({signature}) -> {result}:\n        return {call}("{name}", {params})\n'
+    line = f"    {head} {snake(name)}({signature}) -> {result}:"
+    overloads = ""
+    if name == "getTransactionsForAddress":
+        signatures, full = (line.replace("TransactionsForAddress", f"TransactionsForAddress{kind}") for kind in ("Signatures", "Full"))
+        overloads = "".join(f"    @overload\n{one} ...\n" for one in (signatures, full.replace(" | None = None", ""), line))
+        line = line.replace("TransactionsForAddressConfig | None", "Any")  # the overloads say what it takes
+    return f'{overloads}{line}\n        return {call}("{name}", {params})\n'
 
 
 rpc = [m for m in doc["methods"] if "servers" not in m]
@@ -156,9 +213,9 @@ out = f'''"""Generated by scripts/generate.py from the spec repo's openrpc.json.
 not serve is not offered. Results are the JSON the service sends, typed; nothing is validated or renamed."""
 from __future__ import annotations
 
-from typing import Any, Literal, NamedTuple, NotRequired, TypeAlias, TypedDict
+from typing import Any, Literal, NamedTuple, NotRequired, TypeAlias, TypedDict, overload
 
-Number: TypeAlias = int | float
+Number: TypeAlias = int | float  # what a param takes, and a result that can have a fraction
 
 
 {chr(10).join(classes.values())}

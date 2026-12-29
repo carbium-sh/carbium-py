@@ -5,7 +5,7 @@ from typing import Any, Callable, Sequence
 
 import httpx
 
-from ._gen import METHODS, AsyncRpcMethods, Base58, Number, RpcMethods, Swap, _named
+from ._gen import METHODS, AsyncRpcMethods, Base58, Number, RpcMethods, SponsoredSwap, _named
 from .errors import CarbiumError
 from .transport import DEFAULT_ENDPOINT, AsyncTransport, Call, Transport
 
@@ -30,7 +30,7 @@ class Carbium(RpcMethods):
     def _call(self, method: str, params: Any) -> Any:
         return self._transport.call(method, params)
 
-    def swap_sponsored(self, *, quote_id: str, user_pubkey: Base58, payer: Base58, compute_unit_price_micro_lamports: Number | None = None) -> Swap:
+    def swap_sponsored(self, *, quote_id: str, user_pubkey: Base58, payer: Base58, compute_unit_price_micro_lamports: Number | None = None) -> SponsoredSwap:
         """One swap call for a swap your app pays for, on any pair: payer is your app's own wallet. It covers the network fee
         and the rents and is not paid back; repaid, networkFeeLamports, lendLamports, payerMaxLamports and payerAccounts in the
         answer say what that can cost it. The payer signs key 0, the user key 1."""
@@ -68,7 +68,7 @@ class AsyncCarbium(AsyncRpcMethods):
     async def _call(self, method: str, params: Any) -> Any:
         return await self._transport.call(method, params)
 
-    async def swap_sponsored(self, *, quote_id: str, user_pubkey: Base58, payer: Base58, compute_unit_price_micro_lamports: Number | None = None) -> Swap:
+    async def swap_sponsored(self, *, quote_id: str, user_pubkey: Base58, payer: Base58, compute_unit_price_micro_lamports: Number | None = None) -> SponsoredSwap:
         return await self._call("swap", _sponsored(quote_id, user_pubkey, payer, compute_unit_price_micro_lamports))
 
     async def rpc(self, method: str, params: Any = None) -> Any:

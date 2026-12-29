@@ -10,6 +10,7 @@ for your own wallet to sign, and `send_transaction` takes a transaction you sign
 with `encoding` set to `base64`. Every method it offers is served; what the services do not serve is not here.
 
 ```sh
+python3 -m venv .venv && . .venv/bin/activate
 pip install carbium
 ```
 
@@ -153,8 +154,10 @@ refused, in any spelling: a key label (`c_serv_`, `c_acct_`, `whsec_`) anywhere 
 or `access_token`), in any case, also percent-encoded or split by a tab or line break; pass it as `api_key` or
 `session_token`, which go in a header. An http:// or ws:// endpoint is refused unless its host is loopback (localhost,
 127.0.0.0/8 or [::1]), so a plain-http endpoint on a LAN host no longer works: use https or wss. The check reads the URL
-only. A proxy set in the environment (`HTTP_PROXY`, `HTTPS_PROXY`) carries even a loopback request unless `NO_PROXY`
-names the host, and an `http_client` you pass in brings its own proxies, redirects and transport: both are outside it.
+only. A proxy set in the environment (`HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`) carries even a loopback request unless
+`NO_PROXY` names the host as the URL writes it, and an `http_client` you pass in brings its own proxies, redirects and
+transport: both are outside it. The WebSocket uses the proxy too. Carbon Stream reads only the lower-case names
+(`https_proxy`, `no_proxy`).
 
 ## WebSocket subscriptions (asyncio)
 

@@ -1,29 +1,44 @@
 """The README's Python blocks, which become the PyPI page: each compiles as a script would, imports from carbium only
 what it exports, binds a name before a top-level statement reads it, and reads only global names bound in the block,
-builtins, or names the text around it assumes, declared here."""
+builtins, or names the text around it assumes, declared here with their types. With mypy and pyright installed, each
+passes both."""
 from __future__ import annotations
 
 import ast
 import builtins
+import os
 import re
+import subprocess
 import symtable
+import sys
 from pathlib import Path
+
+import pytest
 
 import carbium
 
 README = Path(__file__).resolve().parent.parent / "README.md"
 
-# The names each block takes from the text around it, keyed by the block's first line after its plain imports.
-DECLARES: dict[str, set[str]] = {
-    "from carbium import Carbium, CarbiumError": set(),
-    "from carbium import AsyncCarbium, Carbium": {"a", "b", "mint", "signed_base64", "SOL", "USDC", "treasury"},
-    "from carbium import CarbiumSocket": {"pubkey"},
-    "from carbium import CarbiumStream": {"program_id", "handle", "reload_over_rpc"},
-    "from carbium import verify_webhook": {"raw_body", "request"},
-    "from carbium import CarbiumAccount": {"wallet"},
-    "from carbium import CarbiumDca": {"USDC", "SOL", "owner", "signed_base64"},
-    "from carbium import CarbiumTokens": {"mints", "mint"},
+# The names each block takes from the text around it, with their types, keyed by the block's first line after its plain imports.
+DECLARES: dict[str, dict[str, str]] = {
+    "from carbium import Carbium, CarbiumError": {},
+    "from carbium import AsyncCarbium, Carbium": dict.fromkeys(["a", "b", "mint", "signed_base64", "SOL", "USDC", "treasury"], "str"),
+    "from carbium import CarbiumSocket": {"pubkey": "str"},
+    "from carbium import CarbiumStream": {"program_id": "str", "handle": "Callable[[object], None]", "reload_over_rpc": "Callable[[], None]"},
+    "from carbium import verify_webhook": {"raw_body": "bytes", "request": "Any"},
+    "from carbium import CarbiumAccount": {"wallet": "str"},
+    "from carbium import CarbiumDca": dict.fromkeys(["USDC", "SOL", "owner", "signed_base64"], "str"),
+    "from carbium import CarbiumTokens": {"mints": "list[str]", "mint": "str"},
 }
+
+
+def blocks_of(text: str) -> list[tuple[int, str]]:
+    """Each Python block with the line it starts on."""
+    return [(text.count("\n", 0, m.start()) + 2, m.group(1)) for m in re.finditer(r"^```python.*\n([\s\S]*?)^```", text, re.M)]
+
+
+def first_line(code: str) -> str:
+    return next((l for l in code.splitlines() if l.strip() and not l.startswith("import ")), "")
 
 
 def unbound(code: str, where: str) -> set[str]:
@@ -64,8 +79,7 @@ def read_before_bound(tree: ast.Module) -> set[str]:
 
 
 def test_every_python_block_of_the_readme_compiles_and_reads_only_names_it_binds_or_declares():
-    text = README.read_text()
-    blocks = [(text.count("\n", 0, m.start()) + 2, m.group(1)) for m in re.finditer(r"^```python\n(.*?)^```", text, re.S | re.M)]
+    blocks = blocks_of(README.read_text())
     assert blocks, "no python block in README.md"
     unused = set(DECLARES)
     for line, code in blocks:
@@ -76,8 +90,25 @@ def test_every_python_block_of_the_readme_compiles_and_reads_only_names_it_binds
         assert imported <= set(carbium.__all__), f"{where} imports what carbium does not export: {sorted(imported - set(carbium.__all__))}"
         early = read_before_bound(tree)
         assert not early, f"{where} reads before a later statement binds: {sorted(early)}"
-        first = next((l for l in code.splitlines() if l.strip() and not l.startswith("import ")), "")
+        first = first_line(code)
         assert first in DECLARES, f"{where} is a block with no DECLARES entry: add one keyed by its line {first!r}"
         unused.discard(first)
-        assert unbound(code, where) == DECLARES[first], where
+        assert unbound(code, where) == set(DECLARES[first]), where
     assert not unused, f"DECLARES entries that no README block has: {sorted(unused)}"
+
+
+@pytest.mark.parametrize("command", [["mypy", "--strict"], ["pyright", "--pythonpath", sys.executable]], ids=["mypy", "pyright"])
+def test_every_python_block_and_the_typed_calls_pass_a_type_checker(tmp_path, command):
+    """Also the programs of the guides named in GUIDES, such as a copy of https://carbium.sh/sdk/python.md."""
+    pytest.importorskip(command[0])
+    for path in [README, *map(Path, os.environ.get("GUIDES", "").split())]:
+        blocks = blocks_of(path.read_text())
+        assert blocks, f"no python block in {path}"
+        for line, code in blocks:
+            names = DECLARES.get(first_line(code), {}) if path == README else {}
+            name = f"{path.stem.lower()}_{line}"
+            (tmp_path / f"given_{name}.pyi").write_text("from typing import Any, Callable\n" + "".join(f"{n}: {t}\n" for n, t in names.items()))
+            (tmp_path / f"{name}.py").write_text((f"from given_{name} import {', '.join(names)}\n" if names else "") + code)
+    (tmp_path / "typed_calls.py").write_text((Path(__file__).parent / "typed_calls.py").read_text())
+    run = subprocess.run([sys.executable, "-m", *command, "."], cwd=tmp_path, capture_output=True, text=True)
+    assert run.returncode == 0, run.stdout + run.stderr
