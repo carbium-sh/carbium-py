@@ -54,13 +54,13 @@ def test_the_quote_usage_carries_refused_by_resp_bytes_peak_and_plan_and_the_bal
 
     from carbium._account_gen import BalanceBalanceView, UsageQuoteLine, UsageQuoteUsage
 
-    usage = {"hours_span": 1, "hours_known": 1, "unknown": [], "lines": [{"method": "quote", "upstream": "", "calls": 0, "failed": 0, "refused": 3, "refused_by": {"rate": 3}, "credits_charged": 0, "resp_bytes": 0, "p50_ms": None, "p99_ms": None}], "peak": {"rps": 0, "at": None, "tried_rps": 3, "by_method": {"quote": 3}}, "plan": {"name": "free", "rps": None}}
+    usage = {"hours_span": 1, "hours_known": 1, "unknown": [], "lines": [{"method": "quote", "upstream": "", "calls": 0, "failed": 0, "refused": 3, "refused_by": {"rate": 3}, "credits_charged": 0, "resp_bytes": 0, "p50_ms": None, "p99_ms": None}], "peak": {"rps": 0, "at": None, "tried_rps": 3, "by_method": {"quote": 3}}, "plan": {"name": "free", "rps": None}, "month": {"used": 41, "limit": 1300000, "added_left": 0, "resets_at": "2027-02-01T00:00:00Z", "applies_from": None}}
     planted.answer(200, usage)
     planted.answer(200, {"granted": 0, "used": 0, "remaining": 0, "runway_secs": None, "unlimited": True})
     a = key_client(planted)
     assert a.usage_quote() == usage and a.account_balance()["unlimited"] is True
     hints = [get_type_hints(t) for t in (UsageQuoteLine, UsageQuoteUsage, BalanceBalanceView)]
-    assert {"refused_by", "resp_bytes"} <= set(hints[0]) and {"peak", "plan"} <= set(hints[1]) and hints[2]["unlimited"] is bool
+    assert {"refused_by", "resp_bytes"} <= set(hints[0]) and {"peak", "plan", "month"} <= set(hints[1]) and hints[2]["unlimited"] is bool
 
 
 def test_the_quote_usage_by_key_carries_the_day_the_key_and_why_calls_failed(planted):

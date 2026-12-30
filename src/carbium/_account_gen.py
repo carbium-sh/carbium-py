@@ -21,6 +21,7 @@ class KeysKeyView(TypedDict):
     tier: str
     scope: list[Literal['rpc', 'ws', 'grpc', 'quote', 'das']]
     status: str
+    status_reason: str | None
     per_method_caps: list[KeysMethodCapView]
     max_connections: int | None
     max_inflight: int | None
@@ -270,6 +271,13 @@ class UsageQuotePlan(TypedDict):
     name: str
     rps: int | None
 
+class UsageQuoteMonth(TypedDict):
+    used: int
+    limit: int | None
+    added_left: int
+    resets_at: str
+    applies_from: str | None
+
 class UsageQuoteUsage(TypedDict):
     hours_span: int
     hours_known: int
@@ -277,6 +285,7 @@ class UsageQuoteUsage(TypedDict):
     lines: list[UsageQuoteLine]
     peak: UsageQuotePeak | None
     plan: UsageQuotePlan | None
+    month: UsageQuoteMonth | None
 
 class BalanceBalanceView(TypedDict):
     granted: int
@@ -354,6 +363,7 @@ class SignupPaymentView(TypedDict):
     payer: str | None
     months: int | None
     credits: NotRequired[bool]
+    quotes: NotRequired[int]
     mint: str | None
     paid_at: str
     document: bool
@@ -426,6 +436,7 @@ class BillingCheckoutReq(TypedDict):
     plan: NotRequired[str]
     recurring: NotRequired[bool]
     credits: NotRequired[str]
+    quotes: NotRequired[str]
     blocks: NotRequired[int]
 
 BillingTermPreview = TypedDict("BillingTermPreview", {"end": "str", "unused_days": "Number", "carried_days": "Number", "from": NotRequired["str"], "first_charge": NotRequired["int"]})
@@ -441,6 +452,7 @@ class BillingCheckoutResp(TypedDict):
     recurring: bool
     term: NotRequired[BillingTermPreview]
     credits: NotRequired[int]
+    quotes: NotRequired[int]
 
 class BillingPortalResp(TypedDict):
     url: str
@@ -463,6 +475,7 @@ class ModulesPlanView(TypedDict):
     card: bool
     rps: int
     rpm: int
+    quotes_month: NotRequired[int]
 
 class ModulesTerm(TypedDict):
     status: str | None
@@ -500,6 +513,7 @@ class CryptoIntentReq(TypedDict):
     mint: NotRequired[str]
     payer: NotRequired[str]
     credits: NotRequired[str]
+    quotes: NotRequired[str]
     blocks: NotRequired[int]
 
 class CryptoRefused(TypedDict):
@@ -521,6 +535,7 @@ class CryptoIntentResp(TypedDict):
     module: NotRequired[str]
     plan: NotRequired[str]
     credits: NotRequired[str]
+    quotes: NotRequired[str]
     blocks: NotRequired[int]
     months: int
     amount_minor: int
@@ -554,6 +569,116 @@ class CloseDeletionView(TypedDict):
     keys: int
     credits_remaining: int
     terms: list[CloseTerm]
+
+class DeliveryTransaction(TypedDict):
+    slot: int
+    blockTime: int | None
+    indexWithinBlock: int
+    transaction: DeliveryTransactionTransaction
+    meta: DeliveryMeta | None
+    version: Literal['legacy', 0, 1]
+
+class DeliveryTransactionTransaction(TypedDict):
+    signatures: list[str]
+    message: DeliveryMessage
+
+class DeliveryMessage(TypedDict):
+    header: DeliveryMessageHeader
+    accountKeys: list[str]
+    recentBlockhash: str
+    instructions: list[DeliveryInstruction]
+    addressTableLookups: NotRequired[list[DeliveryLookup]]
+    transactionConfig: NotRequired[DeliveryMessageTransactionConfig]
+
+class DeliveryMessageHeader(TypedDict):
+    numRequiredSignatures: int
+    numReadonlySignedAccounts: int
+    numReadonlyUnsignedAccounts: int
+
+class DeliveryMessageTransactionConfig(TypedDict):
+    priorityFee: int | None
+    computeUnitLimit: int | None
+    loadedAccountsDataSizeLimit: int | None
+    heapSize: int | None
+
+class DeliveryInstruction(TypedDict):
+    programIdIndex: int
+    accounts: list[int]
+    data: str
+    stackHeight: int | None
+
+class DeliveryLookup(TypedDict):
+    accountKey: str
+    writableIndexes: list[int]
+    readonlyIndexes: list[int]
+
+class DeliveryMeta(TypedDict):
+    err: Any
+    status: Any
+    fee: int
+    preBalances: list[int]
+    postBalances: list[int]
+    innerInstructions: list[DeliveryInnerInstructions] | None
+    logMessages: list[str] | None
+    preTokenBalances: list[DeliveryTokenBalance]
+    postTokenBalances: list[DeliveryTokenBalance]
+    rewards: list[DeliveryReward]
+    loadedAddresses: DeliveryMetaLoadedAddresses
+    returnData: DeliveryReturnData | None
+    computeUnitsConsumed: int | None
+
+class DeliveryMetaLoadedAddresses(TypedDict):
+    writable: list[str]
+    readonly: list[str]
+
+class DeliveryInnerInstructions(TypedDict):
+    index: int
+    instructions: list[DeliveryInstruction]
+
+class DeliveryTokenBalance(TypedDict):
+    accountIndex: int
+    mint: str
+    owner: str
+    programId: str
+    uiTokenAmount: DeliveryUiTokenAmount | None
+
+class DeliveryUiTokenAmount(TypedDict):
+    uiAmount: Number | None
+    decimals: int
+    amount: str
+    uiAmountString: str
+
+class DeliveryReward(TypedDict):
+    pubkey: str
+    lamports: int
+    postBalance: int
+    rewardType: str | None
+    commission: int | None
+
+class DeliveryReturnData(TypedDict):
+    programId: str
+    data: list[str]
+
+class DeliveryShort(TypedDict):
+    slot: int
+    blockTime: int | None
+    indexWithinBlock: int
+    signature: str
+    err: NotRequired[Any]
+    status: NotRequired[Any]
+    truncated: Any
+
+class DeliveryTest(TypedDict):
+    slot: Any
+    blockTime: int
+    indexWithinBlock: Any
+    signature: str
+    err: None
+    status: DeliveryTestStatus
+    test: Any
+
+class DeliveryTestStatus(TypedDict):
+    Ok: None
 
 
 class Operation(NamedTuple):
@@ -641,15 +766,15 @@ class AccountMethods:
         raise NotImplementedError
 
     def keys_list(self) -> list[KeysKeyView]:
-        """GET /v1/keys: your service keys, oldest first, revoked ones included: key_id, prefix, name, tier, scope, status, per_method_caps, max_connections, max_inflight, ip_allow, created_at, rotated_at, revoked_at. Never a key's value. Request: none."""
+        """GET /v1/keys: your service keys, oldest first, revoked ones included: key_id, prefix, name, tier, scope, status, per_method_caps, max_connections, max_inflight, ip_allow, status_reason, created_at, rotated_at, revoked_at. Never a key's value. Request: none."""
         return self._request("keys_list", "/v1/keys")
 
     def keys_create(self, body: KeysCreateReq | None = None) -> KeysCreateResp:
-        """POST /v1/keys: {key_id, prefix, raw_key, name}: the key's value, shown here once and mailed to the account's email address when it has one. 409 at your plan's count of service keys, or for quote without the module. Request: {name, scope}, both optional: name up to 48 characters, scope a list of rpc, ws, grpc, quote and das (rpc, ws, grpc and das when left out; quote needs the Quote module)."""
+        """POST /v1/keys: {key_id, prefix, raw_key, name}: the key's value, shown here once and mailed to the account's email address when it has one. 409 at your plan's count of service keys, or for quote without the module. Request: {name, scope}, both optional: name up to 48 characters, scope a list of rpc, ws, grpc, quote and das (rpc, ws, grpc and das when left out; quote needs the Quote module). Not safe to repeat: each call makes another key. After a lost answer read GET /v1/keys first."""
         return self._request("keys_create", "/v1/keys", body={} if body is None else body)
 
     def keys_rotate(self, id: int) -> KeysRotateResp:
-        """POST /v1/keys/{id}/rotate: {prefix, raw_key}: a new value for the same key, mailed like a new key's; the old one is refused at once. Request: none."""
+        """POST /v1/keys/{id}/rotate: {prefix, raw_key}: a new value for the same key, mailed like a new key's; the old one is refused at once. Request: none. Not safe to repeat: each call makes a new value and ends the one before."""
         return self._request("keys_rotate", f"/v1/keys/{_int(id)}/rotate")
 
     def keys_revoke(self, id: int) -> KeysRevokeResp:
@@ -685,7 +810,7 @@ class AccountMethods:
         return self._request("webhooks_list", "/v1/webhooks")
 
     def webhooks_create(self, body: WebhooksCreateReq) -> WebhooksCreateResp:
-        """POST /v1/webhooks: {webhook, secret}: the signing secret, shown here once. Request: the create fields."""
+        """POST /v1/webhooks: {webhook, secret}: the signing secret, shown here once. Request: the create fields. Not safe to repeat: each call makes another webhook, for the same url too. After a lost answer read GET /v1/webhooks first."""
         return self._request("webhooks_create", "/v1/webhooks", body=body)
 
     def webhooks_get(self, id: int) -> WebhooksWebhookView:
@@ -705,11 +830,11 @@ class AccountMethods:
         return self._request("webhooks_deliveries", f"/v1/webhooks/{_int(id)}/deliveries", query={"limit": limit, "before": before})
 
     def webhooks_rotate_secret(self, id: int) -> WebhooksRotateResp:
-        """POST /v1/webhooks/{id}/rotate: {secret, secret_hint, previous_valid_until}. Request: none."""
+        """POST /v1/webhooks/{id}/rotate: {secret, secret_hint, previous_valid_until}. Request: none. Not safe to repeat: only the secret before the newest one stays valid, for one day."""
         return self._request("webhooks_rotate_secret", f"/v1/webhooks/{_int(id)}/rotate")
 
     def webhooks_test(self, id: int) -> WebhooksTestView:
-        """POST /v1/webhooks/{id}/test: how one signed test event went. Request: none."""
+        """POST /v1/webhooks/{id}/test: how one signed test event went. Request: none. Each call sends another event; one that is delivered costs 1 credit."""
         return self._request("webhooks_test", f"/v1/webhooks/{_int(id)}/test")
 
     def usage_daily(self, *, from_: str | None = None, to: str | None = None, key_id: int | None = None, group: Literal['key'] | None = None) -> list[UsageDayRow]:
@@ -733,7 +858,7 @@ class AccountMethods:
         return self._request("usage_latency", "/v1/usage/latency", query={"from": from_, "to": to, "key_id": key_id})
 
     def usage_quote(self, *, from_: str | None = None, to: str | None = None, key_id: int | None = None, group: Literal['key'] | None = None) -> UsageQuoteUsage:
-        """GET /v1/usage/quote: {hours_span, hours_known, unknown: [{from, to}], lines: [{method, upstream, calls, failed, refused, failed_by, refused_by, credits_charged, resp_bytes, p50_ms, p99_ms}], peak, plan}: one line per kind of quote, swap, prices and health call; upstream cquote_usd is a quote in USD, swap_gasless a gasless swap, cq1 the old GET quote path, prices_stream the price stream (prices: opens; wsStreamBytes: bytes sent, credits also in WebSocket usage), "" a call stopped before a route. failed is answered but not ok, refused stopped at the door, never both; refusals are counted on a method's "" line (refused null elsewhere), refused_by by reason ({"rate": 3}). failed_by counts failed calls by reason ({"lamports_short": 19}): the code or why error.data gave (where why is pair_unknown and direct_why is below_floor or dust_probe, that direct_why), a word for the error code when it gave none, temporary for any 5xx answer (retry). Calls from before reasons were kept have none, so it can sum to less than failed. With group=key there is one line per day, service key and kind of call, with utc_day and key_id (null: a key rotated or deleted since). p50_ms, p99_ms: ms over answered calls, else null. quote, swap and prices share the plan's rate: peak {rps, at, tried_rps, by_method} is the account's busiest second or null; plan {name, rps}. unknown lists the hours not counted yet; a number is never 0 for not known. A key_id that is not yours is 404. Answers are kept 60 s; with group=key each call reads afresh. Request: none; the same ?from=, ?to=, ?key_id= and ?group=key as GET /v1/usage."""
+        """GET /v1/usage/quote: {hours_span, hours_known, unknown: [{from, to}], lines: [{method, upstream, calls, failed, refused, failed_by, refused_by, credits_charged, resp_bytes, p50_ms, p99_ms}], peak, plan, month}: one line per kind of quote, swap, prices and health call; upstream cquote_usd is a quote in USD, swap_gasless a gasless swap, cq1 the old GET quote path, prices_stream the price stream (prices: opens; wsStreamBytes: bytes sent, credits also in WebSocket usage), "" a call stopped before a route. failed is answered but not ok, refused stopped at the door, never both; refusals are counted on a method's "" line (refused null elsewhere), refused_by by reason ({"rate": 3}). failed_by counts failed calls by reason ({"lamports_short": 19}): the code or why error.data gave (where why is pair_unknown and direct_why is below_floor or dust_probe, that direct_why), a word for the error code when it gave none, temporary for any 5xx answer (retry). Calls from before reasons were kept have none, so it can sum to less than failed. With group=key there is one line per day, service key and kind of call, with utc_day and key_id (null: a key rotated or deleted since). p50_ms, p99_ms: ms over answered calls, else null. quote, swap and prices share the plan's rate: peak {rps, at, tried_rps, by_method} is the account's busiest second or null; plan {name, rps}. month {used, limit, added_left, resets_at, applies_from} counts this calendar month's quote and prices calls (UTC, all keys, swap calls never) against the plan's number: past it quotes run at 10 a second until resets_at, on the free plan they stop, and new swap calls with them, for each needs a quote; limit null is no number, added_left the added quotes left, used after the number and kept from month to month, applies_from the day a number begins, null once it holds. unknown lists the hours not counted yet; a number is never 0 for not known. A key_id that is not yours is 404. Answers are kept 60 s; with group=key each call reads afresh. Request: none; the same ?from=, ?to=, ?key_id= and ?group=key as GET /v1/usage."""
         return self._request("usage_quote", "/v1/usage/quote", query={"from": from_, "to": to, "key_id": key_id, "group": group})
 
     def account_get(self) -> SignupAccountFull:
@@ -741,7 +866,7 @@ class AccountMethods:
         return self._request("account_get", "/v1/account")
 
     def account_delete(self, body: CloseDeleteBody) -> CloseDeleted:
-        """DELETE /v1/account: {deleted, keys_revoked, renewals_stopped}. Request: {confirm}: exactly "DELETE"."""
+        """DELETE /v1/account: {deleted, keys_revoked, renewals_stopped}. Request: {confirm}: exactly "DELETE". GET /v1/account/deletion shows first what this ends, and changes nothing."""
         return self._request("account_delete", "/v1/account", body=body)
 
     def account_balance(self) -> BalanceBalanceView:
@@ -753,7 +878,7 @@ class AccountMethods:
         return self._request("account_invoices", "/v1/invoices")
 
     def account_payments(self) -> list[SignupPaymentView]:
-        """GET /v1/payments: your payments, newest first, 1,000 at most: id, amount_minor, currency, status, method, tier or module and plan, months, credits (true for a credits block, which has no months), credits_granted, reference, paid_at. Request: none."""
+        """GET /v1/payments: your payments, newest first, 1,000 at most: id, amount_minor, currency, status, method, tier or module and plan, months, credits (true for a credits block, which has no months), quotes (the quotes a quotes block added, no months either), credits_granted, reference, paid_at. Request: none."""
         return self._request("account_payments", "/v1/payments")
 
     def account_modules(self) -> list[ModulesModuleView]:
@@ -773,7 +898,7 @@ class AccountMethods:
         return self._request("modules_remove", f"/v1/modules/{_text(module)}")
 
     def billing_crypto_intent(self, body: CryptoIntentReq | None = None) -> CryptoIntentResp:
-        """POST /v1/billing/crypto-intent: one on-chain payment to make: recipient, amount, reference, expiry, and a ready transaction (tx) when payer is given. From a key any other body is 403 "an account API key buys credits only: plans and modules are bought in the dashboard", and over 10 of these in 10 minutes 429 "too many payment intents". Request: {credits, blocks, mint, payer}: credits is your running paid plan's name, blocks 1, 2 or 5 (1 when left out), mint the USDC or USDT mint (USDC when left out), payer the wallet that will sign. A key sends only these; a session can also send {tier} or {module, plan} with months, to buy a plan."""
+        """POST /v1/billing/crypto-intent: one on-chain payment to make: recipient, amount, reference, expiry, and a ready transaction (tx) when payer is given. From a key any other body is 403 "an account API key buys credits only: plans and modules are bought in the dashboard", and over 10 of these in 10 minutes 429 "too many payment intents". Request: {credits, blocks, mint, payer}: credits is your running paid plan's name, blocks 1, 2 or 5 (1 when left out), mint the USDC or USDT mint (USDC when left out), payer the wallet that will sign. A key sends only these; a session can also send {tier} or {module, plan} with months, to buy a plan. Safe to repeat: the same purchase answers the intent already open, until 5 minutes before it expires."""
         return self._request("billing_crypto_intent", "/v1/billing/crypto-intent", body={} if body is None else body)
 
     def self(self) -> AccountKeysKeyView:
@@ -785,7 +910,7 @@ class AccountMethods:
         return self._request("activity", f"/v1/account/api-keys/{_int(id)}/activity", query={"limit": limit, "before": before})
 
     def create_account_api_key(self, body: AccountKeysCreateReq) -> AccountKeysCreated:
-        """POST /v1/account/api-keys: the new key's record with its raw_key, this once; 409 at 5 live keys, 403 while the account is not active. Request: {name, access, expires_in_days, ip_allow}: name 1 to 48 characters and access "full" or "read", both required; expires_in_days 30, 90 or 365 (null or left out: no expiry); ip_allow up to 16 addresses or CIDRs (left out: any address)."""
+        """POST /v1/account/api-keys: the new key's record with its raw_key, this once; 409 at 5 live keys, 403 while the account is not active. Request: {name, access, expires_in_days, ip_allow}: name 1 to 48 characters and access "full" or "read", both required; expires_in_days 30, 90 or 365 (null or left out: no expiry); ip_allow up to 16 addresses or CIDRs (left out: any address). Not safe to repeat: each call makes another key. After a lost answer read GET /v1/account/api-keys first."""
         return self._request("create_account_api_key", "/v1/account/api-keys", body=body)
 
     def list_account_api_keys(self) -> list[AccountKeysKeyView]:
@@ -809,7 +934,7 @@ class AccountMethods:
         return self._request("plans", "/v1/plans")
 
     def wallet_login(self, body: WalletLoginReq) -> WalletChallengeResp | SignupSessionResp:
-        """POST /v1/auth/wallet: {nonce_token, message} for "challenge"; {session_token, account} for "verify". Request: {step, wallet}: step "challenge" answers a message to sign; step "verify" takes nonce_token and signature (and pow on a first sign-in)."""
+        """POST /v1/auth/wallet: {nonce_token, message} for "challenge"; {session_token, account} for "verify". Request: {step, wallet}: step "challenge" answers a message to sign; step "verify" takes nonce_token and signature (and pow on a first sign-in). The first sign-in of a wallet creates the account and its first API key."""
         return self._request("wallet_login", "/v1/auth/wallet", body=body)
 
     def pin_start(self, body: SignupPinStartReq) -> SignupPinStartResp:
@@ -833,7 +958,7 @@ class AccountMethods:
         return self._request("reveal_key_secret", f"/v1/keys/{_int(id)}/secret")
 
     def billing_checkout(self, body: BillingCheckoutReq | None = None) -> BillingCheckoutResp:
-        """POST /v1/billing/checkout: {url, session_id, amount_minor, currency, recurring, term or credits}: the card checkout page to open. Request: {tier} for a plan, {module, plan} for a module plan, or {credits: tier, blocks} for credits on your running plan (1, 2 or 5 times its monthly credits at as many times its price, the plan and its term unchanged); recurring for a card subscription."""
+        """POST /v1/billing/checkout: {url, session_id, amount_minor, currency, recurring, term, credits or quotes}: the card checkout page to open. Request: {tier} for a plan, {module, plan} for a module plan, or {credits: tier, blocks} for credits on your running plan (1, 2 or 5 times its monthly credits at as many times its price, the plan and its term unchanged), or {quotes: plan, blocks} for quotes on your running paid quote plan, the same way; recurring for a card subscription."""
         return self._request("billing_checkout", "/v1/billing/checkout", body={} if body is None else body)
 
     def billing_portal(self, *, module: str | None = None) -> BillingPortalResp:
@@ -864,15 +989,15 @@ class AsyncAccountMethods:
         raise NotImplementedError
 
     async def keys_list(self) -> list[KeysKeyView]:
-        """GET /v1/keys: your service keys, oldest first, revoked ones included: key_id, prefix, name, tier, scope, status, per_method_caps, max_connections, max_inflight, ip_allow, created_at, rotated_at, revoked_at. Never a key's value. Request: none."""
+        """GET /v1/keys: your service keys, oldest first, revoked ones included: key_id, prefix, name, tier, scope, status, per_method_caps, max_connections, max_inflight, ip_allow, status_reason, created_at, rotated_at, revoked_at. Never a key's value. Request: none."""
         return await self._request("keys_list", "/v1/keys")
 
     async def keys_create(self, body: KeysCreateReq | None = None) -> KeysCreateResp:
-        """POST /v1/keys: {key_id, prefix, raw_key, name}: the key's value, shown here once and mailed to the account's email address when it has one. 409 at your plan's count of service keys, or for quote without the module. Request: {name, scope}, both optional: name up to 48 characters, scope a list of rpc, ws, grpc, quote and das (rpc, ws, grpc and das when left out; quote needs the Quote module)."""
+        """POST /v1/keys: {key_id, prefix, raw_key, name}: the key's value, shown here once and mailed to the account's email address when it has one. 409 at your plan's count of service keys, or for quote without the module. Request: {name, scope}, both optional: name up to 48 characters, scope a list of rpc, ws, grpc, quote and das (rpc, ws, grpc and das when left out; quote needs the Quote module). Not safe to repeat: each call makes another key. After a lost answer read GET /v1/keys first."""
         return await self._request("keys_create", "/v1/keys", body={} if body is None else body)
 
     async def keys_rotate(self, id: int) -> KeysRotateResp:
-        """POST /v1/keys/{id}/rotate: {prefix, raw_key}: a new value for the same key, mailed like a new key's; the old one is refused at once. Request: none."""
+        """POST /v1/keys/{id}/rotate: {prefix, raw_key}: a new value for the same key, mailed like a new key's; the old one is refused at once. Request: none. Not safe to repeat: each call makes a new value and ends the one before."""
         return await self._request("keys_rotate", f"/v1/keys/{_int(id)}/rotate")
 
     async def keys_revoke(self, id: int) -> KeysRevokeResp:
@@ -908,7 +1033,7 @@ class AsyncAccountMethods:
         return await self._request("webhooks_list", "/v1/webhooks")
 
     async def webhooks_create(self, body: WebhooksCreateReq) -> WebhooksCreateResp:
-        """POST /v1/webhooks: {webhook, secret}: the signing secret, shown here once. Request: the create fields."""
+        """POST /v1/webhooks: {webhook, secret}: the signing secret, shown here once. Request: the create fields. Not safe to repeat: each call makes another webhook, for the same url too. After a lost answer read GET /v1/webhooks first."""
         return await self._request("webhooks_create", "/v1/webhooks", body=body)
 
     async def webhooks_get(self, id: int) -> WebhooksWebhookView:
@@ -928,11 +1053,11 @@ class AsyncAccountMethods:
         return await self._request("webhooks_deliveries", f"/v1/webhooks/{_int(id)}/deliveries", query={"limit": limit, "before": before})
 
     async def webhooks_rotate_secret(self, id: int) -> WebhooksRotateResp:
-        """POST /v1/webhooks/{id}/rotate: {secret, secret_hint, previous_valid_until}. Request: none."""
+        """POST /v1/webhooks/{id}/rotate: {secret, secret_hint, previous_valid_until}. Request: none. Not safe to repeat: only the secret before the newest one stays valid, for one day."""
         return await self._request("webhooks_rotate_secret", f"/v1/webhooks/{_int(id)}/rotate")
 
     async def webhooks_test(self, id: int) -> WebhooksTestView:
-        """POST /v1/webhooks/{id}/test: how one signed test event went. Request: none."""
+        """POST /v1/webhooks/{id}/test: how one signed test event went. Request: none. Each call sends another event; one that is delivered costs 1 credit."""
         return await self._request("webhooks_test", f"/v1/webhooks/{_int(id)}/test")
 
     async def usage_daily(self, *, from_: str | None = None, to: str | None = None, key_id: int | None = None, group: Literal['key'] | None = None) -> list[UsageDayRow]:
@@ -956,7 +1081,7 @@ class AsyncAccountMethods:
         return await self._request("usage_latency", "/v1/usage/latency", query={"from": from_, "to": to, "key_id": key_id})
 
     async def usage_quote(self, *, from_: str | None = None, to: str | None = None, key_id: int | None = None, group: Literal['key'] | None = None) -> UsageQuoteUsage:
-        """GET /v1/usage/quote: {hours_span, hours_known, unknown: [{from, to}], lines: [{method, upstream, calls, failed, refused, failed_by, refused_by, credits_charged, resp_bytes, p50_ms, p99_ms}], peak, plan}: one line per kind of quote, swap, prices and health call; upstream cquote_usd is a quote in USD, swap_gasless a gasless swap, cq1 the old GET quote path, prices_stream the price stream (prices: opens; wsStreamBytes: bytes sent, credits also in WebSocket usage), "" a call stopped before a route. failed is answered but not ok, refused stopped at the door, never both; refusals are counted on a method's "" line (refused null elsewhere), refused_by by reason ({"rate": 3}). failed_by counts failed calls by reason ({"lamports_short": 19}): the code or why error.data gave (where why is pair_unknown and direct_why is below_floor or dust_probe, that direct_why), a word for the error code when it gave none, temporary for any 5xx answer (retry). Calls from before reasons were kept have none, so it can sum to less than failed. With group=key there is one line per day, service key and kind of call, with utc_day and key_id (null: a key rotated or deleted since). p50_ms, p99_ms: ms over answered calls, else null. quote, swap and prices share the plan's rate: peak {rps, at, tried_rps, by_method} is the account's busiest second or null; plan {name, rps}. unknown lists the hours not counted yet; a number is never 0 for not known. A key_id that is not yours is 404. Answers are kept 60 s; with group=key each call reads afresh. Request: none; the same ?from=, ?to=, ?key_id= and ?group=key as GET /v1/usage."""
+        """GET /v1/usage/quote: {hours_span, hours_known, unknown: [{from, to}], lines: [{method, upstream, calls, failed, refused, failed_by, refused_by, credits_charged, resp_bytes, p50_ms, p99_ms}], peak, plan, month}: one line per kind of quote, swap, prices and health call; upstream cquote_usd is a quote in USD, swap_gasless a gasless swap, cq1 the old GET quote path, prices_stream the price stream (prices: opens; wsStreamBytes: bytes sent, credits also in WebSocket usage), "" a call stopped before a route. failed is answered but not ok, refused stopped at the door, never both; refusals are counted on a method's "" line (refused null elsewhere), refused_by by reason ({"rate": 3}). failed_by counts failed calls by reason ({"lamports_short": 19}): the code or why error.data gave (where why is pair_unknown and direct_why is below_floor or dust_probe, that direct_why), a word for the error code when it gave none, temporary for any 5xx answer (retry). Calls from before reasons were kept have none, so it can sum to less than failed. With group=key there is one line per day, service key and kind of call, with utc_day and key_id (null: a key rotated or deleted since). p50_ms, p99_ms: ms over answered calls, else null. quote, swap and prices share the plan's rate: peak {rps, at, tried_rps, by_method} is the account's busiest second or null; plan {name, rps}. month {used, limit, added_left, resets_at, applies_from} counts this calendar month's quote and prices calls (UTC, all keys, swap calls never) against the plan's number: past it quotes run at 10 a second until resets_at, on the free plan they stop, and new swap calls with them, for each needs a quote; limit null is no number, added_left the added quotes left, used after the number and kept from month to month, applies_from the day a number begins, null once it holds. unknown lists the hours not counted yet; a number is never 0 for not known. A key_id that is not yours is 404. Answers are kept 60 s; with group=key each call reads afresh. Request: none; the same ?from=, ?to=, ?key_id= and ?group=key as GET /v1/usage."""
         return await self._request("usage_quote", "/v1/usage/quote", query={"from": from_, "to": to, "key_id": key_id, "group": group})
 
     async def account_get(self) -> SignupAccountFull:
@@ -964,7 +1089,7 @@ class AsyncAccountMethods:
         return await self._request("account_get", "/v1/account")
 
     async def account_delete(self, body: CloseDeleteBody) -> CloseDeleted:
-        """DELETE /v1/account: {deleted, keys_revoked, renewals_stopped}. Request: {confirm}: exactly "DELETE"."""
+        """DELETE /v1/account: {deleted, keys_revoked, renewals_stopped}. Request: {confirm}: exactly "DELETE". GET /v1/account/deletion shows first what this ends, and changes nothing."""
         return await self._request("account_delete", "/v1/account", body=body)
 
     async def account_balance(self) -> BalanceBalanceView:
@@ -976,7 +1101,7 @@ class AsyncAccountMethods:
         return await self._request("account_invoices", "/v1/invoices")
 
     async def account_payments(self) -> list[SignupPaymentView]:
-        """GET /v1/payments: your payments, newest first, 1,000 at most: id, amount_minor, currency, status, method, tier or module and plan, months, credits (true for a credits block, which has no months), credits_granted, reference, paid_at. Request: none."""
+        """GET /v1/payments: your payments, newest first, 1,000 at most: id, amount_minor, currency, status, method, tier or module and plan, months, credits (true for a credits block, which has no months), quotes (the quotes a quotes block added, no months either), credits_granted, reference, paid_at. Request: none."""
         return await self._request("account_payments", "/v1/payments")
 
     async def account_modules(self) -> list[ModulesModuleView]:
@@ -996,7 +1121,7 @@ class AsyncAccountMethods:
         return await self._request("modules_remove", f"/v1/modules/{_text(module)}")
 
     async def billing_crypto_intent(self, body: CryptoIntentReq | None = None) -> CryptoIntentResp:
-        """POST /v1/billing/crypto-intent: one on-chain payment to make: recipient, amount, reference, expiry, and a ready transaction (tx) when payer is given. From a key any other body is 403 "an account API key buys credits only: plans and modules are bought in the dashboard", and over 10 of these in 10 minutes 429 "too many payment intents". Request: {credits, blocks, mint, payer}: credits is your running paid plan's name, blocks 1, 2 or 5 (1 when left out), mint the USDC or USDT mint (USDC when left out), payer the wallet that will sign. A key sends only these; a session can also send {tier} or {module, plan} with months, to buy a plan."""
+        """POST /v1/billing/crypto-intent: one on-chain payment to make: recipient, amount, reference, expiry, and a ready transaction (tx) when payer is given. From a key any other body is 403 "an account API key buys credits only: plans and modules are bought in the dashboard", and over 10 of these in 10 minutes 429 "too many payment intents". Request: {credits, blocks, mint, payer}: credits is your running paid plan's name, blocks 1, 2 or 5 (1 when left out), mint the USDC or USDT mint (USDC when left out), payer the wallet that will sign. A key sends only these; a session can also send {tier} or {module, plan} with months, to buy a plan. Safe to repeat: the same purchase answers the intent already open, until 5 minutes before it expires."""
         return await self._request("billing_crypto_intent", "/v1/billing/crypto-intent", body={} if body is None else body)
 
     async def self(self) -> AccountKeysKeyView:
@@ -1008,7 +1133,7 @@ class AsyncAccountMethods:
         return await self._request("activity", f"/v1/account/api-keys/{_int(id)}/activity", query={"limit": limit, "before": before})
 
     async def create_account_api_key(self, body: AccountKeysCreateReq) -> AccountKeysCreated:
-        """POST /v1/account/api-keys: the new key's record with its raw_key, this once; 409 at 5 live keys, 403 while the account is not active. Request: {name, access, expires_in_days, ip_allow}: name 1 to 48 characters and access "full" or "read", both required; expires_in_days 30, 90 or 365 (null or left out: no expiry); ip_allow up to 16 addresses or CIDRs (left out: any address)."""
+        """POST /v1/account/api-keys: the new key's record with its raw_key, this once; 409 at 5 live keys, 403 while the account is not active. Request: {name, access, expires_in_days, ip_allow}: name 1 to 48 characters and access "full" or "read", both required; expires_in_days 30, 90 or 365 (null or left out: no expiry); ip_allow up to 16 addresses or CIDRs (left out: any address). Not safe to repeat: each call makes another key. After a lost answer read GET /v1/account/api-keys first."""
         return await self._request("create_account_api_key", "/v1/account/api-keys", body=body)
 
     async def list_account_api_keys(self) -> list[AccountKeysKeyView]:
@@ -1032,7 +1157,7 @@ class AsyncAccountMethods:
         return await self._request("plans", "/v1/plans")
 
     async def wallet_login(self, body: WalletLoginReq) -> WalletChallengeResp | SignupSessionResp:
-        """POST /v1/auth/wallet: {nonce_token, message} for "challenge"; {session_token, account} for "verify". Request: {step, wallet}: step "challenge" answers a message to sign; step "verify" takes nonce_token and signature (and pow on a first sign-in)."""
+        """POST /v1/auth/wallet: {nonce_token, message} for "challenge"; {session_token, account} for "verify". Request: {step, wallet}: step "challenge" answers a message to sign; step "verify" takes nonce_token and signature (and pow on a first sign-in). The first sign-in of a wallet creates the account and its first API key."""
         return await self._request("wallet_login", "/v1/auth/wallet", body=body)
 
     async def pin_start(self, body: SignupPinStartReq) -> SignupPinStartResp:
@@ -1056,7 +1181,7 @@ class AsyncAccountMethods:
         return await self._request("reveal_key_secret", f"/v1/keys/{_int(id)}/secret")
 
     async def billing_checkout(self, body: BillingCheckoutReq | None = None) -> BillingCheckoutResp:
-        """POST /v1/billing/checkout: {url, session_id, amount_minor, currency, recurring, term or credits}: the card checkout page to open. Request: {tier} for a plan, {module, plan} for a module plan, or {credits: tier, blocks} for credits on your running plan (1, 2 or 5 times its monthly credits at as many times its price, the plan and its term unchanged); recurring for a card subscription."""
+        """POST /v1/billing/checkout: {url, session_id, amount_minor, currency, recurring, term, credits or quotes}: the card checkout page to open. Request: {tier} for a plan, {module, plan} for a module plan, or {credits: tier, blocks} for credits on your running plan (1, 2 or 5 times its monthly credits at as many times its price, the plan and its term unchanged), or {quotes: plan, blocks} for quotes on your running paid quote plan, the same way; recurring for a card subscription."""
         return await self._request("billing_checkout", "/v1/billing/checkout", body={} if body is None else body)
 
     async def billing_portal(self, *, module: str | None = None) -> BillingPortalResp:

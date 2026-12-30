@@ -53,6 +53,16 @@ def test_credits_exhausted_is_never_sent_again(planted):
     assert e.message.endswith("credits exhausted (x-request-id: rid-1)")
 
 
+def test_the_months_quotes_used_up_stops_the_free_plan_and_slows_a_paid_one(planted):
+    ask = lambda: client(planted).quote(src_mint="a", dst_mint="b", amount_in=1, slippage_bps=50)
+    planted.answer(402, err(-32002, "this month's quotes of the free plan are used up", "FREE_QUOTES_SPENT"))
+    e = failure(ask)
+    assert (len(planted.requests), e.kind, e.reason, e.retryable) == (1, "credits", "FREE_QUOTES_SPENT", False)
+    planted.answer(429, err(-32005, "this month's quotes of your plan are used up", "QUOTES_SPENT"), {"retry-after-ms": "600"}).answer(200, ok({"quoteId": "q1"}))
+    assert ask()["quoteId"] == "q1" and len(planted.requests) == 3
+    assert 600 <= planted.gaps_ms[-1] < 1200
+
+
 def test_a_node_error_with_the_same_code_is_not_a_credits_error(planted):
     planted.answer(200, err(-32002, "Transaction simulation failed"))
     e = failure(lambda: client(planted).rpc("simulateTransaction", ["AA=="]))
