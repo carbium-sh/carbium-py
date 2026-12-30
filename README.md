@@ -1,5 +1,7 @@
 # carbium
 
+The guide in your language: [Español](https://carbium.sh/es/sdk/python) · [日本語](https://carbium.sh/ja/sdk/python) · [Português](https://carbium.sh/pt/sdk/python) · [한국어](https://carbium.sh/ko/sdk/python) · [简体中文](https://carbium.sh/zh/sdk/python) · [Bahasa Indonesia](https://carbium.sh/id/sdk/python) · [Deutsch](https://carbium.sh/de/sdk/python) · [Français](https://carbium.sh/fr/sdk/python) · [Italiano](https://carbium.sh/it/sdk/python)
+
 Typed Python client for Carbium's Solana services on [services.carbium.sh](https://carbium.sh): JSON-RPC (every
 served method, DAS included), quote and swap (`quote`, `swap`, `prices` and `health`), WebSocket
 subscriptions, Carbon Stream (Yellowstone gRPC, an optional extra), the account API, webhook signature checks, the DCA
@@ -15,8 +17,8 @@ pip install carbium
 ```
 
 On Debian and Ubuntu, `sudo apt install python3-venv` comes first. Carbon Stream needs the extra: `pip install
-'carbium[stream]'`. To update: `pip install -U carbium`; each version's notes are at
-https://github.com/carbium-sh/carbium-py/releases.
+'carbium[stream]'`, and quotes over gRPC `pip install 'carbium[quotes]'`. To update: `pip install -U carbium`; each version's
+notes are at https://github.com/carbium-sh/carbium-py/releases.
 
 ## Quick start
 
@@ -249,6 +251,35 @@ function is refused, so hand slow work to your own task or queue. An exception f
 raised from `live.done`. The key travels as `x-token` metadata; gRPC's own `GRPC_TRACE` logging prints metadata, so
 leave it off while a key is in use. The generated messages come from the upstream Yellowstone protos (Apache-2.0): see
 `carbium/_geyser/NOTICE`.
+
+## Carbon Quotes (quote, swap, prices and health over gRPC)
+
+The same four calls can go over gRPC. Install the extra, `pip install 'carbium[quotes]'` (grpcio and protobuf), and give
+the client this HTTP client; nothing else in your code changes:
+
+```python
+import os
+
+from carbium import Carbium
+from carbium.quotes import carbon_quotes
+
+with carbon_quotes() as http:
+    carbium = Carbium(os.environ.get("CARBIUM_KEY"), http_client=http)
+    quote = carbium.quote(src_mint=SOL, dst_mint=USDC, amount_in=100_000_000, slippage_bps=50)
+```
+
+For asyncio it is `AsyncCarbium(key, http_client=async_carbon_quotes())`, closed with `async with` or `aclose()`. Close it
+yourself: a client does not close an `http_client` you gave it. Keep one for the life of your program, as it holds one
+connection. Methods, inputs, answers, errors, retries and the timeout are the ones above. `quote`, `swap`, `prices` and
+`health` go to services.carbium.sh, on port 443 like every other call, with the key as `x-api-key` metadata (the service also
+answers on port 2053: `carbon_quotes(endpoint="https://services.carbium.sh:2053")`); every other call, a batch, and a call with a
+parameter the contract does not hold (an older name such as `dexes`, say) go over HTTP as before. When the `Carbium` client
+has an `endpoint` of its own, all calls stay on it unless you also name a gRPC address, `carbon_quotes(endpoint=...)`: the
+four calls and their key then go to that one. `carbon_quotes(proxy=..., verify=...)` and httpx's other options are for the
+calls that go over HTTP, not for the gRPC connection; that one follows `HTTPS_PROXY`, `ALL_PROXY`, `NO_PROXY`,
+`SSL_CERT_FILE` and `SSL_CERT_DIR`, and only an http:// proxy carries it: with any other it connects directly. In a process
+forked after its parent used the asyncio client, that client sends everything over HTTP. gRPC's own `GRPC_TRACE` logging prints metadata, so leave it off while a key
+is in use. The contract is at https://carbium.sh/proto/carbium/quotes/v1/quotes.proto.
 
 ## Webhooks
 

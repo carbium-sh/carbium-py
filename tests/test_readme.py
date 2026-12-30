@@ -25,6 +25,7 @@ DECLARES: dict[str, dict[str, str]] = {
     "from carbium import AsyncCarbium, Carbium": dict.fromkeys(["a", "b", "mint", "signed_base64", "SOL", "USDC", "treasury"], "str"),
     "from carbium import CarbiumSocket": {"pubkey": "str"},
     "from carbium import CarbiumStream": {"program_id": "str", "handle": "Callable[[object], None]", "reload_over_rpc": "Callable[[], None]"},
+    "from carbium import Carbium": dict.fromkeys(["SOL", "USDC"], "str"),
     "from carbium import verify_webhook": {"raw_body": "bytes", "request": "Any"},
     "from carbium import CarbiumAccount": {"wallet": "str"},
     "from uuid import uuid4": {"account": "CarbiumAccount"},
