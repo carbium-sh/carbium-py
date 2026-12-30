@@ -13,6 +13,9 @@ Number: TypeAlias = int | float
 class Error(TypedDict):
     error: Literal['bad_request', 'unauthorized', 'forbidden', 'not_found', 'conflict', 'rate_limited', 'internal', 'upstream', 'unavailable']
     message: str
+    code: NotRequired[str]
+    field: NotRequired[str]
+    reason: NotRequired[str]
 
 class KeysKeyView(TypedDict):
     key_id: int
@@ -415,6 +418,55 @@ class WalletLinkedResp(TypedDict):
     tier: str
     session_token: str
 
+class PartnersField(TypedDict):
+    id: str
+    label: str
+    type: str
+    required: bool
+    optional_for: NotRequired[list[str]]
+    min: NotRequired[int]
+    max: NotRequired[int]
+    max_items: NotRequired[int]
+    when: NotRequired[PartnersFieldWhen]
+    choices: NotRequired[list[PartnersFieldChoicesItem]]
+    alone: NotRequired[str]
+    last: NotRequired[bool]
+
+PartnersFieldWhen = TypedDict("PartnersFieldWhen", {"field": "str", "is": "list[str]"})
+
+class PartnersFieldChoicesItem(TypedDict):
+    id: str
+    label: str
+
+class PartnersKind(TypedDict):
+    id: str
+    name: str
+    heading: str
+    fields: list[PartnersField]
+
+class PartnersQuestions(TypedDict):
+    version: int
+    common: list[PartnersField]
+    kinds: list[PartnersKind]
+
+class PartnersRequest(TypedDict):
+    id: str
+    kind: str
+    name: str
+    email: str
+    company: str
+    website: NotRequired[str]
+    handle: NotRequired[str]
+    message: str
+    details: dict[str, str | list[str]]
+    source: NotRequired[str]
+    pow: NotRequired[SignupPowInput]
+
+class PartnersStored(TypedDict):
+    id: str
+    reference: str
+    kind: str
+
 class BillingPlan(TypedDict):
     tier: str
     amount_minor: int
@@ -729,6 +781,8 @@ OPERATIONS: dict[str, Operation] = {
     "revoke_account_api_key": Operation("DELETE", "/v1/account/api-keys/{id}", ('session',)),
     "signup_challenge": Operation("GET", "/v1/signup/challenge", ('none',)),
     "terms": Operation("GET", "/v1/terms", ('none',)),
+    "partners_questions": Operation("GET", "/v1/partners", ('none',)),
+    "partners_request": Operation("POST", "/v1/partners", ('none', 'key', 'session')),
     "plans": Operation("GET", "/v1/plans", ('none', 'session')),
     "wallet_login": Operation("POST", "/v1/auth/wallet", ('none',)),
     "pin_start": Operation("POST", "/v1/login/pin", ('none',)),
@@ -928,6 +982,14 @@ class AccountMethods:
     def terms(self) -> SignupTerms:
         """GET /v1/terms: {version, url}: the terms a new account accepts; an empty version means none are asked. Request: none."""
         return self._request("terms", "/v1/terms")
+
+    def partners_questions(self) -> PartnersQuestions:
+        """GET /v1/partners: {version, common, kinds}: the questions of a partnership request, common for everybody and each kind's own fields; a field with when is asked only while that field has one of those answers. Request: none."""
+        return self._request("partners_questions", "/v1/partners")
+
+    def partners_request(self, body: PartnersRequest) -> PartnersStored:
+        """POST /v1/partners: 202 {id, reference, kind}: the request is stored and we answer by email. A 400 names the field and the reason; 429 after 5 requests a day per address or per account, and after 20 wrong proofs of work in 10 minutes. Request: {id, kind, name, email, company, website, handle, message, details, source, pow}: kind (an id from GET /v1/partners) and the common answers beside each other, the kind's own under details (a choice's id, a list of ids or addresses, else a text); id is your own UUID; pow from GET /v1/signup/challenge, left out with an account API key or a session. Safe to repeat with the same id: it is stored once. An answer changed under an id already stored is not kept: give it a new id."""
+        return self._request("partners_request", "/v1/partners", body=body)
 
     def plans(self) -> BillingPlansResp:
         """GET /v1/plans: {plans, quote}: every plan and Quote plan with its price; with a session, what this account can buy. Request: none."""
@@ -1151,6 +1213,14 @@ class AsyncAccountMethods:
     async def terms(self) -> SignupTerms:
         """GET /v1/terms: {version, url}: the terms a new account accepts; an empty version means none are asked. Request: none."""
         return await self._request("terms", "/v1/terms")
+
+    async def partners_questions(self) -> PartnersQuestions:
+        """GET /v1/partners: {version, common, kinds}: the questions of a partnership request, common for everybody and each kind's own fields; a field with when is asked only while that field has one of those answers. Request: none."""
+        return await self._request("partners_questions", "/v1/partners")
+
+    async def partners_request(self, body: PartnersRequest) -> PartnersStored:
+        """POST /v1/partners: 202 {id, reference, kind}: the request is stored and we answer by email. A 400 names the field and the reason; 429 after 5 requests a day per address or per account, and after 20 wrong proofs of work in 10 minutes. Request: {id, kind, name, email, company, website, handle, message, details, source, pow}: kind (an id from GET /v1/partners) and the common answers beside each other, the kind's own under details (a choice's id, a list of ids or addresses, else a text); id is your own UUID; pow from GET /v1/signup/challenge, left out with an account API key or a session. Safe to repeat with the same id: it is stored once. An answer changed under an id already stored is not kept: give it a new id."""
+        return await self._request("partners_request", "/v1/partners", body=body)
 
     async def plans(self) -> BillingPlansResp:
         """GET /v1/plans: {plans, quote}: every plan and Quote plan with its price; with a session, what this account can buy. Request: none."""

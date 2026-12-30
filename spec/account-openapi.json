@@ -43,6 +43,10 @@
   {
    "name": "Sign-in",
    "description": "Open an account or a session with a wallet or an e-mail code."
+  },
+  {
+   "name": "Partners",
+   "description": "Send a partnership request, the form at carbium.sh/partners by API."
   }
  ],
  "components": {
@@ -66,7 +70,7 @@
     }
    },
    "RetryAfter": {
-    "description": "seconds to wait; sent when an account API key is past its 600 calls in 10 minutes, or an address sent 20 wrong keys in 10 minutes",
+    "description": "seconds to wait; sent when an account API key is past its 600 calls in 10 minutes, or an address sent 20 wrong keys in 10 minutes, or past 5 partnership requests in a day or 20 wrong proofs of work in 10 minutes",
     "schema": {
      "type": "integer",
      "minimum": 1
@@ -264,6 +268,15 @@
       ]
      },
      "message": {
+      "type": "string"
+     },
+     "code": {
+      "type": "string"
+     },
+     "field": {
+      "type": "string"
+     },
+     "reason": {
       "type": "string"
      }
     },
@@ -2124,6 +2137,222 @@
        "session_token"
       ]
      }
+    ]
+   },
+   "partners.Field": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string"
+     },
+     "label": {
+      "type": "string"
+     },
+     "type": {
+      "type": "string"
+     },
+     "required": {
+      "type": "boolean"
+     },
+     "optional_for": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     },
+     "min": {
+      "type": "integer",
+      "format": "int64"
+     },
+     "max": {
+      "type": "integer",
+      "format": "int64"
+     },
+     "max_items": {
+      "type": "integer",
+      "format": "int64"
+     },
+     "when": {
+      "type": "object",
+      "properties": {
+       "field": {
+        "type": "string"
+       },
+       "is": {
+        "type": "array",
+        "items": {
+         "type": "string"
+        }
+       }
+      },
+      "required": [
+       "field",
+       "is"
+      ]
+     },
+     "choices": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "id": {
+         "type": "string"
+        },
+        "label": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "id",
+        "label"
+       ]
+      }
+     },
+     "alone": {
+      "type": "string"
+     },
+     "last": {
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "id",
+     "label",
+     "type",
+     "required"
+    ]
+   },
+   "partners.Kind": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string"
+     },
+     "name": {
+      "type": "string"
+     },
+     "heading": {
+      "type": "string"
+     },
+     "fields": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/partners.Field"
+      }
+     }
+    },
+    "required": [
+     "id",
+     "name",
+     "heading",
+     "fields"
+    ]
+   },
+   "partners.Questions": {
+    "type": "object",
+    "properties": {
+     "version": {
+      "type": "integer",
+      "format": "int64"
+     },
+     "common": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/partners.Field"
+      }
+     },
+     "kinds": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/partners.Kind"
+      }
+     }
+    },
+    "required": [
+     "version",
+     "common",
+     "kinds"
+    ]
+   },
+   "partners.Request": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string",
+      "format": "uuid"
+     },
+     "kind": {
+      "type": "string"
+     },
+     "name": {
+      "type": "string"
+     },
+     "email": {
+      "type": "string"
+     },
+     "company": {
+      "type": "string"
+     },
+     "website": {
+      "type": "string"
+     },
+     "handle": {
+      "type": "string"
+     },
+     "message": {
+      "type": "string"
+     },
+     "details": {
+      "type": "object",
+      "additionalProperties": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "array",
+         "items": {
+          "type": "string"
+         }
+        }
+       ]
+      }
+     },
+     "source": {
+      "type": "string",
+      "maxLength": 40
+     },
+     "pow": {
+      "$ref": "#/components/schemas/signup.PowInput"
+     }
+    },
+    "required": [
+     "id",
+     "kind",
+     "name",
+     "email",
+     "company",
+     "message",
+     "details"
+    ]
+   },
+   "partners.Stored": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string"
+     },
+     "reference": {
+      "type": "string"
+     },
+     "kind": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "reference",
+     "kind"
     ]
    },
    "billing.Plan": {
@@ -6613,6 +6842,149 @@
      },
      "default": {
       "$ref": "#/components/responses/Failure"
+     }
+    }
+   }
+  },
+  "/v1/partners": {
+   "get": {
+    "operationId": "get_v1_partners",
+    "tags": [
+     "Partners"
+    ],
+    "summary": "{version, common, kinds}: the questions of a partnership request, common for everybody and each kind's own fields; a field with when is asked only while that field has one of those answers",
+    "description": "Request: none.",
+    "security": [],
+    "x-scope": null,
+    "responses": {
+     "200": {
+      "description": "{version, common, kinds}: the questions of a partnership request, common for everybody and each kind's own fields; a field with when is asked only while that field has one of those answers",
+      "headers": {
+       "x-request-id": {
+        "$ref": "#/components/headers/RequestId"
+       }
+      },
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/partners.Questions"
+        },
+        "example": {
+         "version": 1,
+         "common": [
+          {
+           "id": "email",
+           "label": "Work email",
+           "type": "email",
+           "required": true
+          }
+         ],
+         "kinds": [
+          {
+           "id": "amm",
+           "name": "AMM or DEX",
+           "heading": "Your AMM",
+           "fields": [
+            {
+             "id": "docs_url",
+             "label": "Documentation link",
+             "type": "url",
+             "required": true
+            }
+           ]
+          }
+         ]
+        }
+       }
+      }
+     },
+     "429": {
+      "$ref": "#/components/responses/TooMany"
+     },
+     "default": {
+      "$ref": "#/components/responses/Failure"
+     }
+    }
+   },
+   "post": {
+    "operationId": "post_v1_partners",
+    "tags": [
+     "Partners"
+    ],
+    "summary": "202 {id, reference, kind}: the request is stored and we answer by email. A 400 names the field and the reason; 429 after 5 requests a day per address or per account, and after 20 wrong proofs of work in 10 minutes",
+    "description": "Request: {id, kind, name, email, company, website, handle, message, details, source, pow}: kind (an id from GET /v1/partners) and the common answers beside each other, the kind's own under details (a choice's id, a list of ids or addresses, else a text); id is your own UUID; pow from GET /v1/signup/challenge, left out with an account API key or a session. Safe to repeat with the same id: it is stored once. An answer changed under an id already stored is not kept: give it a new id.",
+    "security": [
+     {},
+     {
+      "accountApiKey": []
+     },
+     {
+      "session": []
+     }
+    ],
+    "x-scope": null,
+    "responses": {
+     "202": {
+      "description": "202 {id, reference, kind}: the request is stored and we answer by email. A 400 names the field and the reason; 429 after 5 requests a day per address or per account, and after 20 wrong proofs of work in 10 minutes",
+      "headers": {
+       "x-request-id": {
+        "$ref": "#/components/headers/RequestId"
+       }
+      },
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/partners.Stored"
+        },
+        "example": {
+         "id": "3f2a91bc-5d0e-4c1b-9a77-0c2f6f1f5a10",
+         "reference": "3f2a91bc",
+         "kind": "other"
+        }
+       }
+      }
+     },
+     "400": {
+      "$ref": "#/components/responses/BadRequest"
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     },
+     "429": {
+      "$ref": "#/components/responses/TooMany"
+     },
+     "default": {
+      "$ref": "#/components/responses/Failure"
+     }
+    },
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/partners.Request"
+       },
+       "example": {
+        "id": "3f2a91bc-5d0e-4c1b-9a77-0c2f6f1f5a10",
+        "kind": "other",
+        "name": "Ada Example",
+        "email": "ada@example.com",
+        "company": "Example Tools",
+        "website": "https://example.com",
+        "message": "What we would like to do together, in our own words.",
+        "details": {
+         "subject": "An idea"
+        },
+        "source": "my-tool",
+        "pow": {
+         "challenge": "<challenge>",
+         "nonce": 123456
+        }
+       }
+      }
      }
     }
    }

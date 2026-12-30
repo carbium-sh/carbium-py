@@ -68,6 +68,8 @@ NAMES = {
     "POST /v1/auth/wallet": "wallet_login",
     "POST /v1/account/link-wallet": "wallet_link",
     "POST /v1/logout": "logout",
+    "GET /v1/partners": "partners_questions",
+    "POST /v1/partners": "partners_request",
     "POST /v1/billing/checkout": "billing_checkout",
     "POST /v1/billing/crypto-intent": "billing_crypto_intent",
     "POST /v1/billing/portal": "billing_portal",
@@ -200,7 +202,7 @@ def takes(op: dict) -> tuple[str, ...]:
 
 
 def result_type(name: str, op: dict) -> str:
-    for status in ("200", "201"):
+    for status in ("200", "201", "202"):
         content = op["responses"].get(status, {}).get("content", {})
         if "application/json" in content:
             return py_type(content["application/json"]["schema"], pascal(name) + "Result")
