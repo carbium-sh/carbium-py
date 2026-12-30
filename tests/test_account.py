@@ -237,6 +237,58 @@ def test_the_async_client_follows_the_same_rules(planted):
     assert planted.routes == ["GET /v1/keys", "POST /v1/keys"]
 
 
+PARTNER_REQUEST = {"id": "6f1c1b7e-6f0f-4a53-9a0e-2f1f6f1d8f10", "kind": "wallet", "name": "Ada Example", "email": "ada@example.com", "company": "Example Labs",
+                   "message": "We would like to show your quotes.", "details": {"stage": "live", "chains": ["solana", "other"]}}
+
+
+def test_the_partner_questions_are_read_with_their_choices_and_when_and_need_no_credential(planted):
+    from typing import NotRequired, get_args, get_origin, get_type_hints
+
+    from carbium._account_gen import PartnersField, PartnersFieldChoicesItem, PartnersFieldWhen, PartnersQuestions
+
+    stage = {"id": "stage", "label": "Stage", "type": "one", "required": True, "choices": [{"id": "live", "label": "Live"}, {"id": "idea", "label": "An idea"}]}
+    link = {"id": "link", "label": "Link", "type": "url", "required": True, "when": {"field": "stage", "is": ["live"]}}
+    questions = {"version": 1, "common": [{"id": "name", "label": "Name", "type": "short", "required": True}],
+                 "kinds": [{"id": "wallet", "name": "Wallet", "heading": "Your wallet", "fields": [stage, link]}]}
+    planted.answer(200, questions)
+    assert key_client(planted).partners_questions() == questions
+    assert planted.routes == ["GET /v1/partners"] and "authorization" not in planted.requests[0]["headers"]
+    assert get_type_hints(CarbiumAccount.partners_questions)["return"] is PartnersQuestions
+    hints = get_type_hints(PartnersField, include_extras=True)
+    assert get_origin(hints["when"]) is get_origin(hints["choices"]) is NotRequired
+    assert (get_args(hints["when"]), get_args(hints["choices"])) == ((PartnersFieldWhen,), (list[PartnersFieldChoicesItem],))
+    assert get_type_hints(PartnersFieldWhen) == {"field": str, "is": list[str]}
+
+
+def test_a_partner_request_goes_out_as_given_with_the_key_and_its_202_is_typed(planted):
+    from typing import get_type_hints
+
+    from carbium._account_gen import PartnersRequest, PartnersStored
+
+    accepted = {"id": PARTNER_REQUEST["id"], "reference": "6f1c1b7e", "kind": "wallet"}
+    planted.answer(202, accepted)
+    assert key_client(planted).partners_request(PARTNER_REQUEST) == accepted
+    assert planted.routes == ["POST /v1/partners"] and planted.requests[0]["headers"]["authorization"] == f"Bearer {ACCT}"
+    assert planted.requests[0]["json"] == PARTNER_REQUEST
+    for client_type in (CarbiumAccount, AsyncCarbiumAccount):
+        assert get_type_hints(client_type.partners_request)["return"] is PartnersStored
+    hints = get_type_hints(PartnersRequest, include_extras=True)
+    assert (hints["id"], hints["details"]) == (str, dict[str, str | list[str]])  # both required: the caller makes the id
+
+
+def test_a_refused_partner_request_names_the_field_the_code_and_the_reason(planted):
+    planted.answer(400, {"error": "bad_request", "message": "Message: an answer is needed", "code": "required", "field": "message", "reason": "an answer is needed"})
+    e = failure(lambda: key_client(planted).partners_request(PARTNER_REQUEST))
+    assert (e.http_status, e.code, e.retryable) == (400, "bad_request", False) and e.message.startswith("Message: an answer is needed")
+    assert (e.data["code"], e.data["field"], e.data["reason"]) == ("required", "message", "an answer is needed")
+
+
+def test_a_partner_request_answered_503_is_sent_once(planted):
+    planted.answer(503, {"error": "unavailable", "message": "try again"}, {"Retry-After": "2"})
+    e = failure(lambda: key_client(planted).partners_request(PARTNER_REQUEST))
+    assert (e.http_status, e.retryable, e.retry_after_ms, planted.routes) == (503, True, 2000, ["POST /v1/partners"])
+
+
 def generate(tmp_path: Path, description: dict) -> subprocess.CompletedProcess:
     source = tmp_path / "openapi.json"
     source.write_text(json.dumps(description))

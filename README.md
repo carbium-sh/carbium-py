@@ -282,14 +282,27 @@ created = account.webhooks_create({"key_id": keys[0]["key_id"], "url": "https://
 result = account.webhooks_test(created["webhook"]["webhook_id"])  # read result["outcome"]
 ```
 
-Every operation of the account API has one call, generated from its description, 54 in all. The names are the
+Every operation of the account API has one call, generated from its description, 56 in all. The names are the
 TypeScript SDK's in snake case: `keys_list`, `keys_create`, `keys_rotate`, `webhooks_test`, `usage_daily`,
 `account_balance`, `self`, `activity`, and so on. Path ids are integers. A call that takes a session (made by a
 sign-in) is refused before it is sent when the client holds only an account key: pass `session_token=` for those.
 `usage_quote(group="key")` answers one line per day, service key and kind of call: `key_id` says which key used the quotes,
 `failed_by` why calls failed (`{"lamports_short": 19}`). `key_id` is `None` for a key rotated or deleted since.
-The public calls (`terms`, `plans`, `signup_challenge`, `pin_start`, `pin_verify`, `wallet_login`) send no
-credential.
+The public calls (`terms`, `plans`, `signup_challenge`, `pin_start`, `pin_verify`, `wallet_login`, `partners_questions`)
+send no credential.
+
+Ask to work with Carbium: read the questions, then send one request. It goes to Carbium in your name, so read it before you send it.
+
+```python
+from uuid import uuid4
+
+questions = account.partners_questions()  # "common" for everybody, "kinds" with the fields of each kind of partner
+request_id = str(uuid4())  # keep it: the same id sent again answers as the first time and makes no second request
+sent = account.partners_request({"id": request_id, "kind": "other", "name": "Ada Example", "email": "ada@example.com", "company": "Example Labs",
+                                 "message": "We would like to show your quotes in our app.", "details": {"subject": "Quotes in our app"}})
+```
+
+`sent["reference"]` names the request to support. A 400 names the first wrong answer in the error's `data`: `field`, `code` and `reason`.
 
 ## DCA API
 

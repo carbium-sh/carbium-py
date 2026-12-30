@@ -27,6 +27,7 @@ DECLARES: dict[str, dict[str, str]] = {
     "from carbium import CarbiumStream": {"program_id": "str", "handle": "Callable[[object], None]", "reload_over_rpc": "Callable[[], None]"},
     "from carbium import verify_webhook": {"raw_body": "bytes", "request": "Any"},
     "from carbium import CarbiumAccount": {"wallet": "str"},
+    "from uuid import uuid4": {"account": "CarbiumAccount"},
     "from carbium import CarbiumDca": dict.fromkeys(["USDC", "SOL", "owner", "signed_base64"], "str"),
     "from carbium import CarbiumTokens": {"mints": "list[str]", "mint": "str"},
 }
@@ -107,7 +108,7 @@ def test_every_python_block_and_the_typed_calls_pass_a_type_checker(tmp_path, co
         for line, code in blocks:
             names = DECLARES.get(first_line(code), {}) if path == README else {}
             name = f"{path.stem.lower()}_{line}"
-            (tmp_path / f"given_{name}.pyi").write_text("from typing import Any, Callable\n" + "".join(f"{n}: {t}\n" for n, t in names.items()))
+            (tmp_path / f"given_{name}.pyi").write_text("from typing import Any, Callable\n\nfrom carbium import CarbiumAccount\n" + "".join(f"{n}: {t}\n" for n, t in names.items()))
             (tmp_path / f"{name}.py").write_text((f"from given_{name} import {', '.join(names)}\n" if names else "") + code)
     (tmp_path / "typed_calls.py").write_text((Path(__file__).parent / "typed_calls.py").read_text())
     run = subprocess.run([sys.executable, "-m", *command, "."], cwd=tmp_path, capture_output=True, text=True)
