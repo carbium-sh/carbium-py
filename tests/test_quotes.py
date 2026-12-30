@@ -313,7 +313,7 @@ def test_the_default_address_and_the_check_of_another(make, monkeypatch):
     for endpoint in (None, "http://[::1]:9", "http://LOCALHOST:9/", "https://example.com"):
         client = make(endpoint=endpoint)
         client._wire.channel(grpc)
-    assert seen == [("secure_channel", "dns:///services.carbium.sh:2053"), ("insecure_channel", "dns:///[::1]:9"),
+    assert seen == [("secure_channel", "dns:///services.carbium.sh:443"), ("insecure_channel", "dns:///[::1]:9"),
                     ("insecure_channel", "dns:///localhost:9"), ("secure_channel", "dns:///example.com:443")]
     for endpoint in ("http://example.com", "services.carbium.sh:2053", f"https://example.com/{KEY}", "https://example.com/path", ""):
         with pytest.raises(CarbiumError) as caught:

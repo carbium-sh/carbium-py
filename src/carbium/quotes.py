@@ -1,4 +1,4 @@
-"""Carbon Quotes: quote, swap, prices and health over gRPC on services.carbium.sh:2053, under the same clients.
+"""Carbon Quotes: quote, swap, prices and health over gRPC on services.carbium.sh, under the same clients.
 carbon_quotes() is an httpx client for Carbium(http_client=...), async_carbon_quotes() one for AsyncCarbium: a call that
 fits the contract goes over gRPC and comes back as the HTTP answer the JSON-RPC door gives, and everything else goes
 over HTTP unchanged, so methods, answers, errors and retries stay as they are. It needs the quotes extra,
@@ -21,7 +21,7 @@ import httpx
 from ._http import checked
 from .errors import CarbiumError
 
-DEFAULT_ENDPOINT = "https://services.carbium.sh:2053"
+DEFAULT_ENDPOINT = "https://services.carbium.sh"
 MAX_MESSAGE = 64 * 2**20  # the whole price table is one message
 PING_AFTER_MS = 30_000  # a call that hears nothing this long asks whether the connection still lives
 PING_TIMEOUT_MS = 10_000  # and drops it when no answer comes: the call failed, the next attempt connects again
@@ -372,7 +372,7 @@ class _AsyncClient(httpx.AsyncClient):
 
 def carbon_quotes(*, endpoint: str | None = None, **options: Any) -> httpx.Client:
     """An HTTP client for Carbium(key, http_client=...) that carries quote, swap, prices and health over gRPC. Close it
-    yourself: Carbium does not close a client it was given. endpoint: another gRPC address than services.carbium.sh:2053;
+    yourself: Carbium does not close a client it was given. endpoint: another gRPC address than services.carbium.sh;
     the four calls then go there whatever the Carbium client's own endpoint is, with its key. options: httpx.Client's own,
     for the calls that go over HTTP."""
     return _Client(_Wire(endpoint), **options)

@@ -1,5 +1,7 @@
 # carbium
 
+The guide in your language: [Español](https://carbium.sh/es/sdk/python) · [日本語](https://carbium.sh/ja/sdk/python) · [Português](https://carbium.sh/pt/sdk/python) · [한국어](https://carbium.sh/ko/sdk/python) · [简体中文](https://carbium.sh/zh/sdk/python) · [Bahasa Indonesia](https://carbium.sh/id/sdk/python) · [Deutsch](https://carbium.sh/de/sdk/python) · [Français](https://carbium.sh/fr/sdk/python) · [Italiano](https://carbium.sh/it/sdk/python)
+
 Typed Python client for Carbium's Solana services on [services.carbium.sh](https://carbium.sh): JSON-RPC (every
 served method, DAS included), quote and swap (`quote`, `swap`, `prices` and `health`), WebSocket
 subscriptions, Carbon Stream (Yellowstone gRPC, an optional extra), the account API, webhook signature checks, the DCA
@@ -269,7 +271,8 @@ with carbon_quotes() as http:
 For asyncio it is `AsyncCarbium(key, http_client=async_carbon_quotes())`, closed with `async with` or `aclose()`. Close it
 yourself: a client does not close an `http_client` you gave it. Keep one for the life of your program, as it holds one
 connection. Methods, inputs, answers, errors, retries and the timeout are the ones above. `quote`, `swap`, `prices` and
-`health` go to services.carbium.sh:2053 with the key as `x-api-key` metadata; every other call, a batch, and a call with a
+`health` go to services.carbium.sh, on port 443 like every other call, with the key as `x-api-key` metadata (the service also
+answers on port 2053: `carbon_quotes(endpoint="https://services.carbium.sh:2053")`); every other call, a batch, and a call with a
 parameter the contract does not hold (an older name such as `dexes`, say) go over HTTP as before. When the `Carbium` client
 has an `endpoint` of its own, all calls stay on it unless you also name a gRPC address, `carbon_quotes(endpoint=...)`: the
 four calls and their key then go to that one. `carbon_quotes(proxy=..., verify=...)` and httpx's other options are for the
