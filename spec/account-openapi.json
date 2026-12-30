@@ -1,17 +1,48 @@
 {
  "openapi": "3.1.0",
  "info": {
-  "title": "carbium account API",
+  "title": "Carbium Solana Account API",
   "version": "1",
-  "description": "Run a carbium account by API. With an account API key (c_acct_...): service keys and their policies, webhooks, usage and telemetry; a key cannot buy a plan, upgrade or cancel anything, and a Full control key can add credits in USDC or USDT. With a session (a wallet signature or an e-mailed code): the same, and buying, renewing and closing the account. Docs: /docs/account-api-keys"
+  "description": "Run a carbium account by API. With an account API key (c_acct_...): service keys and their policies, webhooks, usage and telemetry; a key cannot buy a plan, upgrade or cancel anything, and a Full control key can add credits in USDC or USDT. With a session (a wallet signature or an e-mailed code): the same, and buying, renewing and closing the account. Docs: /docs/account-api-keys",
+  "contact": {
+   "name": "carbium",
+   "url": "https://carbium.sh",
+   "email": "support@carbium.sh"
+  }
  },
  "servers": [
   {
    "url": "https://carbium.sh"
+  }
+ ],
+ "tags": [
+  {
+   "name": "Service keys",
+   "description": "The keys for services.carbium.sh: make, rotate and revoke them, and set their policies."
   },
   {
-   "url": "/",
-   "description": "the dashboard name this file was read from"
+   "name": "Usage",
+   "description": "Calls, credits, errors and latency, per account and per service key."
+  },
+  {
+   "name": "Webhooks",
+   "description": "Signed deliveries of the finalized transactions that touch your addresses."
+  },
+  {
+   "name": "Account API keys",
+   "description": "The keys for this API, and what each one did."
+  },
+  {
+   "name": "Account",
+   "description": "The account itself: read it, link a wallet, close it."
+  },
+  {
+   "name": "Billing",
+   "description": "Plans, modules, credits, invoices and payments."
+  },
+  {
+   "name": "Sign-in",
+   "description": "Open an account or a session with a wallet or an e-mail code."
   }
  ],
  "components": {
@@ -27,13 +58,51 @@
     "description": "Authorization: Bearer <session token>, as POST /v1/auth/wallet or /v1/login/pin/verify answers it; it works on the dashboard name that issued it"
    }
   },
+  "headers": {
+   "RequestId": {
+    "description": "this request's id: name it when you write to support",
+    "schema": {
+     "type": "string"
+    }
+   },
+   "RetryAfter": {
+    "description": "seconds to wait; sent when an account API key is past its 600 calls in 10 minutes, or an address sent 20 wrong keys in 10 minutes",
+    "schema": {
+     "type": "integer",
+     "minimum": 1
+    }
+   },
+   "ServiceRateLimit": {
+    "description": "your plan's per-second ceiling on services.carbium.sh, not a limit of this API",
+    "schema": {
+     "type": "integer",
+     "minimum": 0
+    }
+   },
+   "CreditsRemaining": {
+    "description": "the credits left on the account",
+    "schema": {
+     "type": "integer",
+     "minimum": 0
+    }
+   }
+  },
   "responses": {
    "BadRequest": {
-    "description": "the body, a query value or a path value is not what the call takes (JSON from the call itself, plain text when a query or path value does not parse)",
+    "description": "the body, a query value or a path value is not what the call takes (JSON from the call itself, plain text when the body is not valid JSON or a query or path value does not parse)",
+    "headers": {
+     "x-request-id": {
+      "$ref": "#/components/headers/RequestId"
+     }
+    },
     "content": {
      "application/json": {
       "schema": {
        "$ref": "#/components/schemas/Error"
+      },
+      "example": {
+       "error": "bad_request",
+       "message": "before: a Unix-ms time"
       }
      },
      "text/plain": {
@@ -45,46 +114,87 @@
    },
    "Unauthorized": {
     "description": "no valid credential, or a call closed to account API keys",
+    "headers": {
+     "x-request-id": {
+      "$ref": "#/components/headers/RequestId"
+     }
+    },
     "content": {
      "application/json": {
       "schema": {
        "$ref": "#/components/schemas/Error"
+      },
+      "example": {
+       "error": "unauthorized",
+       "message": "authentication required"
       }
      }
     }
    },
    "Forbidden": {
     "description": "the key's access does not cover the call, the caller's address is not allowed, or the account is not active",
+    "headers": {
+     "x-request-id": {
+      "$ref": "#/components/headers/RequestId"
+     }
+    },
     "content": {
      "application/json": {
       "schema": {
        "$ref": "#/components/schemas/Error"
+      },
+      "example": {
+       "error": "forbidden",
+       "message": "this key may not be used from this address"
       }
      }
     }
    },
    "NotFound": {
     "description": "no such thing on this account",
+    "headers": {
+     "x-request-id": {
+      "$ref": "#/components/headers/RequestId"
+     }
+    },
     "content": {
      "application/json": {
       "schema": {
        "$ref": "#/components/schemas/Error"
+      },
+      "example": {
+       "error": "not_found",
+       "message": "not found"
       }
      }
     }
    },
    "Conflict": {
     "description": "the account's state refuses the call; the message says why",
+    "headers": {
+     "x-request-id": {
+      "$ref": "#/components/headers/RequestId"
+     }
+    },
     "content": {
      "application/json": {
       "schema": {
        "$ref": "#/components/schemas/Error"
+      },
+      "example": {
+       "error": "conflict",
+       "message": "a test of this webhook is in flight"
       }
      }
     }
    },
    "Unreadable": {
     "description": "a JSON body whose fields or types do not fit the call (415 without a JSON content type): the reader's own words, as plain text",
+    "headers": {
+     "x-request-id": {
+      "$ref": "#/components/headers/RequestId"
+     }
+    },
     "content": {
      "text/plain": {
       "schema": {
@@ -95,20 +205,41 @@
    },
    "TooMany": {
     "description": "too many calls: back off and retry; wait Retry-After seconds when the answer carries it",
+    "headers": {
+     "x-request-id": {
+      "$ref": "#/components/headers/RequestId"
+     },
+     "Retry-After": {
+      "$ref": "#/components/headers/RetryAfter"
+     }
+    },
     "content": {
      "application/json": {
       "schema": {
        "$ref": "#/components/schemas/Error"
+      },
+      "example": {
+       "error": "rate_limited",
+       "message": "this key made too many calls: retry after Retry-After seconds"
       }
      }
     }
    },
    "Failure": {
     "description": "any other failure: 500 internal, 503 upstream or unavailable (a store, the ledger or the payment provider is unreachable: retry)",
+    "headers": {
+     "x-request-id": {
+      "$ref": "#/components/headers/RequestId"
+     }
+    },
     "content": {
      "application/json": {
       "schema": {
        "$ref": "#/components/schemas/Error"
+      },
+      "example": {
+       "error": "upstream",
+       "message": "the delivery log is unavailable"
       }
      }
     }
@@ -179,6 +310,12 @@
      "status": {
       "type": "string"
      },
+     "status_reason": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
      "per_method_caps": {
       "type": "array",
       "items": {
@@ -231,6 +368,7 @@
      "tier",
      "scope",
      "status",
+     "status_reason",
      "per_method_caps",
      "max_connections",
      "max_inflight",
@@ -1388,6 +1526,42 @@
      "rps"
     ]
    },
+   "usage.QuoteMonth": {
+    "type": "object",
+    "properties": {
+     "used": {
+      "type": "integer",
+      "format": "int64"
+     },
+     "limit": {
+      "type": [
+       "integer",
+       "null"
+      ],
+      "format": "int64"
+     },
+     "added_left": {
+      "type": "integer",
+      "format": "int64"
+     },
+     "resets_at": {
+      "type": "string"
+     },
+     "applies_from": {
+      "type": [
+       "string",
+       "null"
+      ]
+     }
+    },
+    "required": [
+     "used",
+     "limit",
+     "added_left",
+     "resets_at",
+     "applies_from"
+    ]
+   },
    "usage.QuoteUsage": {
     "type": "object",
     "properties": {
@@ -1430,6 +1604,16 @@
         "type": "null"
        }
       ]
+     },
+     "month": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/usage.QuoteMonth"
+       },
+       {
+        "type": "null"
+       }
+      ]
      }
     },
     "required": [
@@ -1438,7 +1622,8 @@
      "unknown",
      "lines",
      "peak",
-     "plan"
+     "plan",
+     "month"
     ]
    },
    "balance.BalanceView": {
@@ -1763,6 +1948,10 @@
      "credits": {
       "type": "boolean"
      },
+     "quotes": {
+      "type": "integer",
+      "format": "int64"
+     },
      "mint": {
       "type": [
        "string",
@@ -2028,6 +2217,9 @@
      "credits": {
       "type": "string"
      },
+     "quotes": {
+      "type": "string"
+     },
      "blocks": {
       "type": "integer",
       "format": "int64"
@@ -2092,6 +2284,10 @@
       "$ref": "#/components/schemas/billing.TermPreview"
      },
      "credits": {
+      "type": "integer",
+      "format": "int64"
+     },
+     "quotes": {
       "type": "integer",
       "format": "int64"
      }
@@ -2182,6 +2378,10 @@
       "format": "int64"
      },
      "rpm": {
+      "type": "integer",
+      "format": "int64"
+     },
+     "quotes_month": {
       "type": "integer",
       "format": "int64"
      }
@@ -2325,6 +2525,9 @@
      "credits": {
       "type": "string"
      },
+     "quotes": {
+      "type": "string"
+     },
      "blocks": {
       "type": "integer",
       "format": "int64"
@@ -2399,6 +2602,9 @@
       "type": "string"
      },
      "credits": {
+      "type": "string"
+     },
+     "quotes": {
       "type": "string"
      },
      "blocks": {
@@ -2564,6 +2770,551 @@
      "credits_remaining",
      "terms"
     ]
+   },
+   "delivery.Transaction": {
+    "type": "object",
+    "properties": {
+     "slot": {
+      "type": "integer",
+      "format": "int64"
+     },
+     "blockTime": {
+      "type": [
+       "integer",
+       "null"
+      ],
+      "format": "int64"
+     },
+     "indexWithinBlock": {
+      "type": "integer",
+      "format": "int64"
+     },
+     "transaction": {
+      "type": "object",
+      "properties": {
+       "signatures": {
+        "type": "array",
+        "items": {
+         "type": "string"
+        }
+       },
+       "message": {
+        "$ref": "#/components/schemas/delivery.Message"
+       }
+      },
+      "required": [
+       "signatures",
+       "message"
+      ]
+     },
+     "meta": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/delivery.Meta"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "version": {
+      "enum": [
+       "legacy",
+       0,
+       1
+      ]
+     }
+    },
+    "required": [
+     "slot",
+     "blockTime",
+     "indexWithinBlock",
+     "transaction",
+     "meta",
+     "version"
+    ]
+   },
+   "delivery.Message": {
+    "type": "object",
+    "properties": {
+     "header": {
+      "type": "object",
+      "properties": {
+       "numRequiredSignatures": {
+        "type": "integer",
+        "format": "int64"
+       },
+       "numReadonlySignedAccounts": {
+        "type": "integer",
+        "format": "int64"
+       },
+       "numReadonlyUnsignedAccounts": {
+        "type": "integer",
+        "format": "int64"
+       }
+      },
+      "required": [
+       "numRequiredSignatures",
+       "numReadonlySignedAccounts",
+       "numReadonlyUnsignedAccounts"
+      ]
+     },
+     "accountKeys": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     },
+     "recentBlockhash": {
+      "type": "string"
+     },
+     "instructions": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/delivery.Instruction"
+      }
+     },
+     "addressTableLookups": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/delivery.Lookup"
+      }
+     },
+     "transactionConfig": {
+      "type": "object",
+      "properties": {
+       "priorityFee": {
+        "type": [
+         "integer",
+         "null"
+        ],
+        "format": "int64"
+       },
+       "computeUnitLimit": {
+        "type": [
+         "integer",
+         "null"
+        ],
+        "format": "int64"
+       },
+       "loadedAccountsDataSizeLimit": {
+        "type": [
+         "integer",
+         "null"
+        ],
+        "format": "int64"
+       },
+       "heapSize": {
+        "type": [
+         "integer",
+         "null"
+        ],
+        "format": "int64"
+       }
+      },
+      "required": [
+       "priorityFee",
+       "computeUnitLimit",
+       "loadedAccountsDataSizeLimit",
+       "heapSize"
+      ]
+     }
+    },
+    "required": [
+     "header",
+     "accountKeys",
+     "recentBlockhash",
+     "instructions"
+    ]
+   },
+   "delivery.Instruction": {
+    "type": "object",
+    "properties": {
+     "programIdIndex": {
+      "type": "integer",
+      "format": "int64"
+     },
+     "accounts": {
+      "type": "array",
+      "items": {
+       "type": "integer",
+       "format": "int64"
+      }
+     },
+     "data": {
+      "type": "string"
+     },
+     "stackHeight": {
+      "type": [
+       "integer",
+       "null"
+      ],
+      "format": "int64"
+     }
+    },
+    "required": [
+     "programIdIndex",
+     "accounts",
+     "data",
+     "stackHeight"
+    ]
+   },
+   "delivery.Lookup": {
+    "type": "object",
+    "properties": {
+     "accountKey": {
+      "type": "string"
+     },
+     "writableIndexes": {
+      "type": "array",
+      "items": {
+       "type": "integer",
+       "format": "int64"
+      }
+     },
+     "readonlyIndexes": {
+      "type": "array",
+      "items": {
+       "type": "integer",
+       "format": "int64"
+      }
+     }
+    },
+    "required": [
+     "accountKey",
+     "writableIndexes",
+     "readonlyIndexes"
+    ]
+   },
+   "delivery.Meta": {
+    "type": "object",
+    "properties": {
+     "err": {},
+     "status": {},
+     "fee": {
+      "type": "integer",
+      "format": "int64"
+     },
+     "preBalances": {
+      "type": "array",
+      "items": {
+       "type": "integer",
+       "format": "int64"
+      }
+     },
+     "postBalances": {
+      "type": "array",
+      "items": {
+       "type": "integer",
+       "format": "int64"
+      }
+     },
+     "innerInstructions": {
+      "type": [
+       "array",
+       "null"
+      ],
+      "items": {
+       "$ref": "#/components/schemas/delivery.InnerInstructions"
+      }
+     },
+     "logMessages": {
+      "type": [
+       "array",
+       "null"
+      ],
+      "items": {
+       "type": "string"
+      }
+     },
+     "preTokenBalances": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/delivery.TokenBalance"
+      }
+     },
+     "postTokenBalances": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/delivery.TokenBalance"
+      }
+     },
+     "rewards": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/delivery.Reward"
+      }
+     },
+     "loadedAddresses": {
+      "type": "object",
+      "properties": {
+       "writable": {
+        "type": "array",
+        "items": {
+         "type": "string"
+        }
+       },
+       "readonly": {
+        "type": "array",
+        "items": {
+         "type": "string"
+        }
+       }
+      },
+      "required": [
+       "writable",
+       "readonly"
+      ]
+     },
+     "returnData": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/delivery.ReturnData"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "computeUnitsConsumed": {
+      "type": [
+       "integer",
+       "null"
+      ],
+      "format": "int64"
+     }
+    },
+    "required": [
+     "err",
+     "status",
+     "fee",
+     "preBalances",
+     "postBalances",
+     "innerInstructions",
+     "logMessages",
+     "preTokenBalances",
+     "postTokenBalances",
+     "rewards",
+     "loadedAddresses",
+     "returnData",
+     "computeUnitsConsumed"
+    ]
+   },
+   "delivery.InnerInstructions": {
+    "type": "object",
+    "properties": {
+     "index": {
+      "type": "integer",
+      "format": "int64"
+     },
+     "instructions": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/delivery.Instruction"
+      }
+     }
+    },
+    "required": [
+     "index",
+     "instructions"
+    ]
+   },
+   "delivery.TokenBalance": {
+    "type": "object",
+    "properties": {
+     "accountIndex": {
+      "type": "integer",
+      "format": "int64"
+     },
+     "mint": {
+      "type": "string"
+     },
+     "owner": {
+      "type": "string"
+     },
+     "programId": {
+      "type": "string"
+     },
+     "uiTokenAmount": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/delivery.UiTokenAmount"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "required": [
+     "accountIndex",
+     "mint",
+     "owner",
+     "programId",
+     "uiTokenAmount"
+    ]
+   },
+   "delivery.UiTokenAmount": {
+    "type": "object",
+    "properties": {
+     "uiAmount": {
+      "type": [
+       "number",
+       "null"
+      ]
+     },
+     "decimals": {
+      "type": "integer",
+      "format": "int64"
+     },
+     "amount": {
+      "type": "string"
+     },
+     "uiAmountString": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "uiAmount",
+     "decimals",
+     "amount",
+     "uiAmountString"
+    ]
+   },
+   "delivery.Reward": {
+    "type": "object",
+    "properties": {
+     "pubkey": {
+      "type": "string"
+     },
+     "lamports": {
+      "type": "integer",
+      "format": "int64"
+     },
+     "postBalance": {
+      "type": "integer",
+      "format": "int64"
+     },
+     "rewardType": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "commission": {
+      "type": [
+       "integer",
+       "null"
+      ],
+      "format": "int64"
+     }
+    },
+    "required": [
+     "pubkey",
+     "lamports",
+     "postBalance",
+     "rewardType",
+     "commission"
+    ]
+   },
+   "delivery.ReturnData": {
+    "type": "object",
+    "properties": {
+     "programId": {
+      "type": "string"
+     },
+     "data": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "minItems": 2,
+      "maxItems": 2
+     }
+    },
+    "required": [
+     "programId",
+     "data"
+    ]
+   },
+   "delivery.Short": {
+    "type": "object",
+    "properties": {
+     "slot": {
+      "type": "integer",
+      "format": "int64"
+     },
+     "blockTime": {
+      "type": [
+       "integer",
+       "null"
+      ],
+      "format": "int64"
+     },
+     "indexWithinBlock": {
+      "type": "integer",
+      "format": "int64"
+     },
+     "signature": {
+      "type": "string"
+     },
+     "err": {},
+     "status": {},
+     "truncated": {
+      "const": true
+     }
+    },
+    "required": [
+     "slot",
+     "blockTime",
+     "indexWithinBlock",
+     "signature",
+     "truncated"
+    ]
+   },
+   "delivery.Test": {
+    "type": "object",
+    "properties": {
+     "slot": {
+      "const": 0
+     },
+     "blockTime": {
+      "type": "integer",
+      "format": "int64"
+     },
+     "indexWithinBlock": {
+      "const": 0
+     },
+     "signature": {
+      "type": "string"
+     },
+     "err": {
+      "type": "null"
+     },
+     "status": {
+      "type": "object",
+      "properties": {
+       "Ok": {
+        "type": "null"
+       }
+      },
+      "required": [
+       "Ok"
+      ]
+     },
+     "test": {
+      "const": true
+     }
+    },
+    "required": [
+     "slot",
+     "blockTime",
+     "indexWithinBlock",
+     "signature",
+     "err",
+     "status",
+     "test"
+    ]
    }
   }
  },
@@ -2571,7 +3322,10 @@
   "/v1/keys": {
    "get": {
     "operationId": "get_v1_keys",
-    "summary": "your service keys, oldest first, revoked ones included: key_id, prefix, name, tier, scope, status, per_method_caps, max_connections, max_inflight, ip_allow, created_at, rotated_at, revoked_at. Never a key's value",
+    "tags": [
+     "Service keys"
+    ],
+    "summary": "your service keys, oldest first, revoked ones included: key_id, prefix, name, tier, scope, status, per_method_caps, max_connections, max_inflight, ip_allow, status_reason, created_at, rotated_at, revoked_at. Never a key's value",
     "description": "Request: none.",
     "security": [
      {
@@ -2584,7 +3338,12 @@
     "x-scope": "keys:read",
     "responses": {
      "200": {
-      "description": "your service keys, oldest first, revoked ones included: key_id, prefix, name, tier, scope, status, per_method_caps, max_connections, max_inflight, ip_allow, created_at, rotated_at, revoked_at. Never a key's value",
+      "description": "your service keys, oldest first, revoked ones included: key_id, prefix, name, tier, scope, status, per_method_caps, max_connections, max_inflight, ip_allow, status_reason, created_at, rotated_at, revoked_at. Never a key's value",
+      "headers": {
+       "x-request-id": {
+        "$ref": "#/components/headers/RequestId"
+       }
+      },
       "content": {
        "application/json": {
         "schema": {
@@ -2592,7 +3351,28 @@
          "items": {
           "$ref": "#/components/schemas/keys.KeyView"
          }
-        }
+        },
+        "example": [
+         {
+          "key_id": 12,
+          "prefix": "c_serv_...",
+          "name": "indexer",
+          "tier": "dev",
+          "scope": [
+           "rpc",
+           "ws"
+          ],
+          "status": "active",
+          "status_reason": null,
+          "per_method_caps": [],
+          "max_connections": null,
+          "max_inflight": null,
+          "ip_allow": [],
+          "created_at": "2027-01-01T00:00:00Z",
+          "rotated_at": null,
+          "revoked_at": null
+         }
+        ]
        }
       }
      },
@@ -2612,8 +3392,11 @@
    },
    "post": {
     "operationId": "post_v1_keys",
+    "tags": [
+     "Service keys"
+    ],
     "summary": "{key_id, prefix, raw_key, name}: the key's value, shown here once and mailed to the account's email address when it has one. 409 at your plan's count of service keys, or for quote without the module",
-    "description": "Request: {name, scope}, both optional: name up to 48 characters, scope a list of rpc, ws, grpc, quote and das (rpc, ws, grpc and das when left out; quote needs the Quote module).",
+    "description": "Request: {name, scope}, both optional: name up to 48 characters, scope a list of rpc, ws, grpc, quote and das (rpc, ws, grpc and das when left out; quote needs the Quote module). Not safe to repeat: each call makes another key. After a lost answer read GET /v1/keys first.",
     "security": [
      {
       "accountApiKey": []
@@ -2626,10 +3409,21 @@
     "responses": {
      "200": {
       "description": "{key_id, prefix, raw_key, name}: the key's value, shown here once and mailed to the account's email address when it has one. 409 at your plan's count of service keys, or for quote without the module",
+      "headers": {
+       "x-request-id": {
+        "$ref": "#/components/headers/RequestId"
+       }
+      },
       "content": {
        "application/json": {
         "schema": {
          "$ref": "#/components/schemas/keys.CreateResp"
+        },
+        "example": {
+         "key_id": 12,
+         "prefix": "c_serv_...",
+         "raw_key": "c_serv_...",
+         "name": "indexer"
         }
        }
       }
@@ -2678,8 +3472,11 @@
   "/v1/keys/{id}/rotate": {
    "post": {
     "operationId": "post_v1_keys_id_rotate",
+    "tags": [
+     "Service keys"
+    ],
     "summary": "{prefix, raw_key}: a new value for the same key, mailed like a new key's; the old one is refused at once",
-    "description": "Request: none.",
+    "description": "Request: none. Not safe to repeat: each call makes a new value and ends the one before.",
     "security": [
      {
       "accountApiKey": []
@@ -2692,10 +3489,19 @@
     "responses": {
      "200": {
       "description": "{prefix, raw_key}: a new value for the same key, mailed like a new key's; the old one is refused at once",
+      "headers": {
+       "x-request-id": {
+        "$ref": "#/components/headers/RequestId"
+       }
+      },
       "content": {
        "application/json": {
         "schema": {
          "$ref": "#/components/schemas/keys.RotateResp"
+        },
+        "example": {
+         "prefix": "c_serv_...",
+         "raw_key": "c_serv_..."
         }
        }
       }
@@ -2735,6 +3541,9 @@
   "/v1/keys/{id}/revoke": {
    "post": {
     "operationId": "post_v1_keys_id_revoke",
+    "tags": [
+     "Service keys"
+    ],
     "summary": "{applied}: true the first time, false on a repeat; every door refuses the key at once, and the first revoke mails a notice",
     "description": "Request: none.",
     "security": [
@@ -2749,10 +3558,18 @@
     "responses": {
      "200": {
       "description": "{applied}: true the first time, false on a repeat; every door refuses the key at once, and the first revoke mails a notice",
+      "headers": {
+       "x-request-id": {
+        "$ref": "#/components/headers/RequestId"
+       }
+      },
       "content": {
        "application/json": {
         "schema": {
          "$ref": "#/components/schemas/keys.RevokeResp"
+        },
+        "example": {
+         "applied": true
         }
        }
       }
@@ -2792,6 +3609,9 @@
   "/v1/keys/{id}": {
    "delete": {
     "operationId": "delete_v1_keys_id",
+    "tags": [
+     "Service keys"
+    ],
     "summary": "{deleted}: the key is gone from the list, and a live one is refused at every door; a repeat is 404",
     "description": "Request: none.",
     "security": [
@@ -2806,10 +3626,18 @@
     "responses": {
      "200": {
       "description": "{deleted}: the key is gone from the list, and a live one is refused at every door; a repeat is 404",
+      "headers": {
+       "x-request-id": {
+        "$ref": "#/components/headers/RequestId"
+       }
+      },
       "content": {
        "application/json": {
         "schema": {
          "$ref": "#/components/schemas/keys.DeleteResp"
+        },
+        "example": {
+         "deleted": true
         }
        }
       }
@@ -2849,6 +3677,9 @@
   "/v1/keys/{id}/name": {
    "post": {
     "operationId": "post_v1_keys_id_name",
+    "tags": [
+     "Service keys"
+    ],
     "summary": "{name}",
     "description": "Request: {name}: up to 48 characters, \"\" clears it.",
     "security": [
@@ -2863,10 +3694,18 @@
     "responses": {
      "200": {
       "description": "{name}",
+      "headers": {
+       "x-request-id": {
+        "$ref": "#/components/headers/RequestId"
+       }
+      },
       "content": {
        "application/json": {
         "schema": {
          "$ref": "#/components/schemas/keys.RenameResp"
+        },
+        "example": {
+         "name": "indexer"
         }
        }
       }
@@ -2922,6 +3761,9 @@
   "/v1/keys/{id}/scope": {
    "patch": {
     "operationId": "patch_v1_keys_id_scope",
+    "tags": [
+     "Service keys"
+    ],
     "summary": "{key_id, scope}; the doors follow within a second",
     "description": "Request: {scope}: the whole new list of planes (rpc, ws, grpc, quote, das), at least one; a plane left out is removed.",
     "security": [
@@ -2936,10 +3778,23 @@
     "responses": {
      "200": {
       "description": "{key_id, scope}; the doors follow within a second",
+      "headers": {
+       "x-request-id": {
+        "$ref": "#/components/headers/RequestId"
+       }
+      },
       "content": {
        "application/json": {
         "schema": {
          "$ref": "#/components/schemas/keys.ScopeResp"
+        },
+        "example": {
+         "key_id": 12,
+         "scope": [
+          "rpc",
+          "grpc",
+          "das"
+         ]
         }
        }
       }
@@ -3002,6 +3857,9 @@
   "/v1/keys/{id}/caps": {
    "patch": {
     "operationId": "patch_v1_keys_id_caps",
+    "tags": [
+     "Service keys"
+    ],
     "summary": "the stored list; the doors follow at once",
     "description": "Request: {per_method_caps}: the whole new list of {method_class, rps_ceiling (0 or left out: no ceiling), allow (true when left out)}; [] clears every cap. method_class is o1_cached, bounded_read, bounded_slot, write_send, compute, bounded_disk, range, scan, gpa or das (the 10 DAS methods together); each group's methods are listed in /skill/account.md.",
     "security": [
@@ -3016,6 +3874,11 @@
     "responses": {
      "200": {
       "description": "the stored list; the doors follow at once",
+      "headers": {
+       "x-request-id": {
+        "$ref": "#/components/headers/RequestId"
+       }
+      },
       "content": {
        "application/json": {
         "schema": {
@@ -3023,7 +3886,14 @@
          "items": {
           "$ref": "#/components/schemas/keys.MethodCapView"
          }
-        }
+        },
+        "example": [
+         {
+          "method_class": "gpa",
+          "rps_ceiling": 5,
+          "allow": true
+         }
+        ]
        }
       }
      },
@@ -3084,6 +3954,9 @@
   "/v1/keys/{id}/allowlist": {
    "patch": {
     "operationId": "patch_v1_keys_id_allowlist",
+    "tags": [
+     "Service keys"
+    ],
     "summary": "{key_id, ip_allow}; a call from any other address is 403 at the door",
     "description": "Request: {ip_allow}: the whole new list of IPv4 or IPv6 addresses and CIDRs, 16 at most; [] admits any address.",
     "security": [
@@ -3098,10 +3971,22 @@
     "responses": {
      "200": {
       "description": "{key_id, ip_allow}; a call from any other address is 403 at the door",
+      "headers": {
+       "x-request-id": {
+        "$ref": "#/components/headers/RequestId"
+       }
+      },
       "content": {
        "application/json": {
         "schema": {
          "$ref": "#/components/schemas/keys.AllowlistResp"
+        },
+        "example": {
+         "key_id": 12,
+         "ip_allow": [
+          "203.0.113.7/32",
+          "198.51.100.0/24"
+         ]
         }
        }
       }
@@ -3117,9 +4002,6 @@
      },
      "404": {
       "$ref": "#/components/responses/NotFound"
-     },
-     "422": {
-      "$ref": "#/components/responses/Unreadable"
      },
      "429": {
       "$ref": "#/components/responses/TooMany"
@@ -3160,6 +4042,9 @@
   "/v1/keys/{id}/limits": {
    "patch": {
     "operationId": "patch_v1_keys_id_limits",
+    "tags": [
+     "Service keys"
+    ],
     "summary": "{max_connections, max_inflight}; stored on the key, not enforced: the doors apply the account's plan caps",
     "description": "Request: {max_connections, max_inflight}: 0 to 10,000 each; 0 or left out is the plan's own number, and both are replaced together.",
     "security": [
@@ -3174,10 +4059,19 @@
     "responses": {
      "200": {
       "description": "{max_connections, max_inflight}; stored on the key, not enforced: the doors apply the account's plan caps",
+      "headers": {
+       "x-request-id": {
+        "$ref": "#/components/headers/RequestId"
+       }
+      },
       "content": {
        "application/json": {
         "schema": {
          "$ref": "#/components/schemas/keys.LimitsResp"
+        },
+        "example": {
+         "max_connections": 100,
+         "max_inflight": 50
         }
        }
       }
@@ -3234,6 +4128,9 @@
   "/v1/webhooks": {
    "get": {
     "operationId": "get_v1_webhooks",
+    "tags": [
+     "Webhooks"
+    ],
     "summary": "your webhooks, without their address lists",
     "description": "Request: none.",
     "security": [
@@ -3248,6 +4145,11 @@
     "responses": {
      "200": {
       "description": "your webhooks, without their address lists",
+      "headers": {
+       "x-request-id": {
+        "$ref": "#/components/headers/RequestId"
+       }
+      },
       "content": {
        "application/json": {
         "schema": {
@@ -3255,7 +4157,26 @@
          "items": {
           "$ref": "#/components/schemas/webhooks.WebhookView"
          }
-        }
+        },
+        "example": [
+         {
+          "webhook_id": 7,
+          "key_id": 12,
+          "name": "deposits",
+          "url": "https://hooks.example.com/in",
+          "status": "active",
+          "status_reason": null,
+          "tx_status": "all",
+          "address_count": 1,
+          "secret_hint": "whsec_...",
+          "has_auth_header": false,
+          "consecutive_failures": 0,
+          "last_success_at": "2027-01-01T00:00:00Z",
+          "last_failure_at": null,
+          "created_at": "2027-01-01T00:00:00Z",
+          "updated_at": "2027-01-01T00:00:00Z"
+         }
+        ]
        }
       }
      },
@@ -3275,8 +4196,11 @@
    },
    "post": {
     "operationId": "post_v1_webhooks",
+    "tags": [
+     "Webhooks"
+    ],
     "summary": "{webhook, secret}: the signing secret, shown here once",
-    "description": "Request: the create fields.",
+    "description": "Request: the create fields. Not safe to repeat: each call makes another webhook, for the same url too. After a lost answer read GET /v1/webhooks first.",
     "security": [
      {
       "accountApiKey": []
@@ -3289,10 +4213,35 @@
     "responses": {
      "200": {
       "description": "{webhook, secret}: the signing secret, shown here once",
+      "headers": {
+       "x-request-id": {
+        "$ref": "#/components/headers/RequestId"
+       }
+      },
       "content": {
        "application/json": {
         "schema": {
          "$ref": "#/components/schemas/webhooks.CreateResp"
+        },
+        "example": {
+         "webhook": {
+          "webhook_id": 7,
+          "key_id": 12,
+          "name": "deposits",
+          "url": "https://hooks.example.com/in",
+          "status": "active",
+          "status_reason": null,
+          "tx_status": "all",
+          "address_count": 1,
+          "secret_hint": "whsec_...",
+          "has_auth_header": false,
+          "consecutive_failures": 0,
+          "last_success_at": null,
+          "last_failure_at": null,
+          "created_at": "2027-01-01T00:00:00Z",
+          "updated_at": "2027-01-01T00:00:00Z"
+         },
+         "secret": "whsec_..."
         }
        }
       }
@@ -3306,11 +4255,11 @@
      "403": {
       "$ref": "#/components/responses/Forbidden"
      },
+     "404": {
+      "$ref": "#/components/responses/NotFound"
+     },
      "409": {
       "$ref": "#/components/responses/Conflict"
-     },
-     "422": {
-      "$ref": "#/components/responses/Unreadable"
      },
      "429": {
       "$ref": "#/components/responses/TooMany"
@@ -3325,6 +4274,14 @@
       "application/json": {
        "schema": {
         "$ref": "#/components/schemas/webhooks.CreateReq"
+       },
+       "example": {
+        "key_id": 12,
+        "url": "https://hooks.example.com/in",
+        "addresses": [
+         "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"
+        ],
+        "name": "deposits"
        }
       }
      }
@@ -3334,6 +4291,9 @@
   "/v1/webhooks/{id}": {
    "get": {
     "operationId": "get_v1_webhooks_id",
+    "tags": [
+     "Webhooks"
+    ],
     "summary": "the webhook with its addresses",
     "description": "Request: none.",
     "security": [
@@ -3348,10 +4308,35 @@
     "responses": {
      "200": {
       "description": "the webhook with its addresses",
+      "headers": {
+       "x-request-id": {
+        "$ref": "#/components/headers/RequestId"
+       }
+      },
       "content": {
        "application/json": {
         "schema": {
          "$ref": "#/components/schemas/webhooks.WebhookView"
+        },
+        "example": {
+         "webhook_id": 7,
+         "key_id": 12,
+         "name": "deposits",
+         "url": "https://hooks.example.com/in",
+         "status": "active",
+         "status_reason": null,
+         "tx_status": "all",
+         "address_count": 1,
+         "secret_hint": "whsec_...",
+         "has_auth_header": false,
+         "consecutive_failures": 0,
+         "last_success_at": "2027-01-01T00:00:00Z",
+         "last_failure_at": null,
+         "created_at": "2027-01-01T00:00:00Z",
+         "updated_at": "2027-01-01T00:00:00Z",
+         "addresses": [
+          "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"
+         ]
         }
        }
       }
@@ -3389,6 +4374,9 @@
    },
    "patch": {
     "operationId": "patch_v1_webhooks_id",
+    "tags": [
+     "Webhooks"
+    ],
     "summary": "the webhook",
     "description": "Request: any create field, status.",
     "security": [
@@ -3403,10 +4391,32 @@
     "responses": {
      "200": {
       "description": "the webhook",
+      "headers": {
+       "x-request-id": {
+        "$ref": "#/components/headers/RequestId"
+       }
+      },
       "content": {
        "application/json": {
         "schema": {
          "$ref": "#/components/schemas/webhooks.WebhookView"
+        },
+        "example": {
+         "webhook_id": 7,
+         "key_id": 12,
+         "name": "deposits",
+         "url": "https://hooks.example.com/in",
+         "status": "paused",
+         "status_reason": null,
+         "tx_status": "all",
+         "address_count": 1,
+         "secret_hint": "whsec_...",
+         "has_auth_header": false,
+         "consecutive_failures": 0,
+         "last_success_at": "2027-01-01T00:00:00Z",
+         "last_failure_at": null,
+         "created_at": "2027-01-01T00:00:00Z",
+         "updated_at": "2027-01-01T00:00:00Z"
         }
        }
       }
@@ -3425,9 +4435,6 @@
      },
      "409": {
       "$ref": "#/components/responses/Conflict"
-     },
-     "422": {
-      "$ref": "#/components/responses/Unreadable"
      },
      "429": {
       "$ref": "#/components/responses/TooMany"
@@ -3453,6 +4460,9 @@
       "application/json": {
        "schema": {
         "$ref": "#/components/schemas/webhooks.UpdateReq"
+       },
+       "example": {
+        "status": "paused"
        }
       }
      }
@@ -3460,6 +4470,9 @@
    },
    "delete": {
     "operationId": "delete_v1_webhooks_id",
+    "tags": [
+     "Webhooks"
+    ],
     "summary": "{\"deleted\": true}",
     "description": "Request: none.",
     "security": [
@@ -3474,10 +4487,18 @@
     "responses": {
      "200": {
       "description": "{\"deleted\": true}",
+      "headers": {
+       "x-request-id": {
+        "$ref": "#/components/headers/RequestId"
+       }
+      },
       "content": {
        "application/json": {
         "schema": {
          "$ref": "#/components/schemas/webhooks.DeleteResp"
+        },
+        "example": {
+         "deleted": true
         }
        }
       }
@@ -3517,6 +4538,9 @@
   "/v1/webhooks/{id}/deliveries": {
    "get": {
     "operationId": "get_v1_webhooks_id_deliveries",
+    "tags": [
+     "Webhooks"
+    ],
     "summary": "its delivery log, newest first",
     "description": "Request: none; ?limit=, ?before=.",
     "security": [
@@ -3531,6 +4555,11 @@
     "responses": {
      "200": {
       "description": "its delivery log, newest first",
+      "headers": {
+       "x-request-id": {
+        "$ref": "#/components/headers/RequestId"
+       }
+      },
       "content": {
        "application/json": {
         "schema": {
@@ -3538,7 +4567,21 @@
          "items": {
           "$ref": "#/components/schemas/webhooks.DeliveryView"
          }
-        }
+        },
+        "example": [
+         {
+          "ts": 1798761600000,
+          "event_id": "evt_example",
+          "slot": 486599482,
+          "kind": "delivery",
+          "attempt": 1,
+          "outcome": "delivered",
+          "http_status": 200,
+          "reason": "",
+          "latency_ms": 102,
+          "cursor": "1798761600000:evt_example:1:delivered"
+         }
+        ]
        }
       }
      },
@@ -3550,9 +4593,6 @@
      },
      "403": {
       "$ref": "#/components/responses/Forbidden"
-     },
-     "404": {
-      "$ref": "#/components/responses/NotFound"
      },
      "429": {
       "$ref": "#/components/responses/TooMany"
@@ -3575,17 +4615,19 @@
       "name": "limit",
       "in": "query",
       "required": false,
-      "description": "50 when left out, 200 at most",
+      "description": "rows in the answer; a number above 200 reads as 200. The last page is the one with fewer rows than this",
       "schema": {
        "type": "integer",
-       "format": "int64"
+       "minimum": 1,
+       "maximum": 200,
+       "default": 50
       }
      },
      {
       "name": "before",
       "in": "query",
       "required": false,
-      "description": "a row's cursor, or a Unix-ms time",
+      "description": "the last row's cursor for the next page, or a Unix-ms time: the rows older than it",
       "schema": {
        "type": "string"
       }
@@ -3596,8 +4638,11 @@
   "/v1/webhooks/{id}/rotate": {
    "post": {
     "operationId": "post_v1_webhooks_id_rotate",
+    "tags": [
+     "Webhooks"
+    ],
     "summary": "{secret, secret_hint, previous_valid_until}",
-    "description": "Request: none.",
+    "description": "Request: none. Not safe to repeat: only the secret before the newest one stays valid, for one day.",
     "security": [
      {
       "accountApiKey": []
@@ -3610,10 +4655,20 @@
     "responses": {
      "200": {
       "description": "{secret, secret_hint, previous_valid_until}",
+      "headers": {
+       "x-request-id": {
+        "$ref": "#/components/headers/RequestId"
+       }
+      },
       "content": {
        "application/json": {
         "schema": {
          "$ref": "#/components/schemas/webhooks.RotateResp"
+        },
+        "example": {
+         "secret": "whsec_...",
+         "secret_hint": "whsec_...",
+         "previous_valid_until": "2027-01-02T00:00:00Z"
         }
        }
       }
@@ -3653,8 +4708,11 @@
   "/v1/webhooks/{id}/test": {
    "post": {
     "operationId": "post_v1_webhooks_id_test",
+    "tags": [
+     "Webhooks"
+    ],
     "summary": "how one signed test event went",
-    "description": "Request: none.",
+    "description": "Request: none. Each call sends another event; one that is delivered costs 1 credit.",
     "security": [
      {
       "accountApiKey": []
@@ -3667,10 +4725,24 @@
     "responses": {
      "200": {
       "description": "how one signed test event went",
+      "headers": {
+       "x-request-id": {
+        "$ref": "#/components/headers/RequestId"
+       }
+      },
       "content": {
        "application/json": {
         "schema": {
          "$ref": "#/components/schemas/webhooks.TestView"
+        },
+        "example": {
+         "event_id": "evt_test_example",
+         "ts": 1798761600000,
+         "outcome": "delivered",
+         "http_status": 200,
+         "reason": "",
+         "latency_ms": 102,
+         "refusal": null
         }
        }
       }
@@ -3713,6 +4785,9 @@
   "/v1/usage": {
    "get": {
     "operationId": "get_v1_usage",
+    "tags": [
+     "Usage"
+    ],
     "summary": "[{utc_day, method, method_class, call_count, credits_charged}], oldest day first; with group=key each row also carries its key_id (null for calls made before a key was rotated, or by a key since deleted). A key_id that is not yours is 404, and an answer of more than 50,000 rows is 400: narrow the range or name a key. Answers are kept 15 s",
     "description": "Request: none; ?from= and ?to= as YYYY-MM-DD, given together, both days included (the last 7 days when left out; over 90 days is 400), ?key_id=, ?group=key.",
     "security": [
@@ -3727,6 +4802,17 @@
     "responses": {
      "200": {
       "description": "[{utc_day, method, method_class, call_count, credits_charged}], oldest day first; with group=key each row also carries its key_id (null for calls made before a key was rotated, or by a key since deleted). A key_id that is not yours is 404, and an answer of more than 50,000 rows is 400: narrow the range or name a key. Answers are kept 15 s",
+      "headers": {
+       "x-request-id": {
+        "$ref": "#/components/headers/RequestId"
+       },
+       "x-ratelimit-limit": {
+        "$ref": "#/components/headers/ServiceRateLimit"
+       },
+       "credits-remaining": {
+        "$ref": "#/components/headers/CreditsRemaining"
+       }
+      },
       "content": {
        "application/json": {
         "schema": {
@@ -3734,7 +4820,16 @@
          "items": {
           "$ref": "#/components/schemas/usage.DayRow"
          }
-        }
+        },
+        "example": [
+         {
+          "utc_day": "2027-01-01",
+          "method": "getAccountInfo",
+          "method_class": "o1_cached",
+          "call_count": 1200,
+          "credits_charged": 1200
+         }
+        ]
        }
       }
      },
@@ -3804,6 +4899,9 @@
   "/v1/keys/usage": {
    "get": {
     "operationId": "get_v1_keys_usage",
+    "tags": [
+     "Usage"
+    ],
     "summary": "{period_start, period_end, account_credits, keys: [{key_id, credits, calls}]}: this calendar month (UTC) per service key, revoked ones included. Calls made before a key was rotated, or by a key since deleted, count in account_credits only; account_credits is null when the read failed",
     "description": "Request: none.",
     "security": [
@@ -3818,10 +4916,27 @@
     "responses": {
      "200": {
       "description": "{period_start, period_end, account_credits, keys: [{key_id, credits, calls}]}: this calendar month (UTC) per service key, revoked ones included. Calls made before a key was rotated, or by a key since deleted, count in account_credits only; account_credits is null when the read failed",
+      "headers": {
+       "x-request-id": {
+        "$ref": "#/components/headers/RequestId"
+       }
+      },
       "content": {
        "application/json": {
         "schema": {
          "$ref": "#/components/schemas/keys.KeyUsageView"
+        },
+        "example": {
+         "period_start": "2027-01-01T00:00:00Z",
+         "period_end": "2027-02-01T00:00:00Z",
+         "account_credits": 1200,
+         "keys": [
+          {
+           "key_id": 12,
+           "credits": 1200,
+           "calls": 1200
+          }
+         ]
         }
        }
       }
@@ -3844,6 +4959,9 @@
   "/v1/keys/load": {
    "get": {
     "operationId": "get_v1_keys_load",
+    "tags": [
+     "Usage"
+    ],
     "summary": "[{key_id, rps_current, class_rps}]: calls a second over the last 20 s for each live key, in all and per method class",
     "description": "Request: none.",
     "security": [
@@ -3858,6 +4976,11 @@
     "responses": {
      "200": {
       "description": "[{key_id, rps_current, class_rps}]: calls a second over the last 20 s for each live key, in all and per method class",
+      "headers": {
+       "x-request-id": {
+        "$ref": "#/components/headers/RequestId"
+       }
+      },
       "content": {
        "application/json": {
         "schema": {
@@ -3865,7 +4988,16 @@
          "items": {
           "$ref": "#/components/schemas/keys.KeyLoad"
          }
-        }
+        },
+        "example": [
+         {
+          "key_id": 12,
+          "rps_current": 4.5,
+          "class_rps": {
+           "o1_cached": 4.5
+          }
+         }
+        ]
        }
       }
      },
@@ -3887,6 +5019,9 @@
   "/v1/usage/hourly": {
    "get": {
     "operationId": "get_v1_usage_hourly",
+    "tags": [
+     "Usage"
+    ],
     "summary": "[{hour, key_id, method_class, calls, credits_charged, errors, resp_bytes}], kept 90 days; the newest hour can be two hours behind. Answers are kept 60 s",
     "description": "Request: none; ?from= and ?to= as RFC 3339 times, given together (the last 24 hours when left out; over 7 days is 400), ?key_id=.",
     "security": [
@@ -3901,6 +5036,11 @@
     "responses": {
      "200": {
       "description": "[{hour, key_id, method_class, calls, credits_charged, errors, resp_bytes}], kept 90 days; the newest hour can be two hours behind. Answers are kept 60 s",
+      "headers": {
+       "x-request-id": {
+        "$ref": "#/components/headers/RequestId"
+       }
+      },
       "content": {
        "application/json": {
         "schema": {
@@ -3908,7 +5048,18 @@
          "items": {
           "$ref": "#/components/schemas/usage.HourRow"
          }
-        }
+        },
+        "example": [
+         {
+          "hour": "2027-01-01T00:00:00Z",
+          "key_id": 12,
+          "method_class": "o1_cached",
+          "calls": 1200,
+          "credits_charged": 1200,
+          "errors": 3,
+          "resp_bytes": 540000
+         }
+        ]
        }
       }
      },
@@ -3966,6 +5117,9 @@
   "/v1/usage/latency": {
    "get": {
     "operationId": "get_v1_usage_latency",
+    "tags": [
+     "Usage"
+    ],
     "summary": "[{hour, key_id, method_class, calls, p50_ms, p95_ms, p99_ms}]: milliseconds with up to 3 decimals, kept 90 days. Answers are kept 60 s",
     "description": "Request: none; the same ?from=, ?to= and ?key_id=.",
     "security": [
@@ -3980,6 +5134,11 @@
     "responses": {
      "200": {
       "description": "[{hour, key_id, method_class, calls, p50_ms, p95_ms, p99_ms}]: milliseconds with up to 3 decimals, kept 90 days. Answers are kept 60 s",
+      "headers": {
+       "x-request-id": {
+        "$ref": "#/components/headers/RequestId"
+       }
+      },
       "content": {
        "application/json": {
         "schema": {
@@ -3987,7 +5146,18 @@
          "items": {
           "$ref": "#/components/schemas/usage.LatencyRow"
          }
-        }
+        },
+        "example": [
+         {
+          "hour": "2027-01-01T00:00:00Z",
+          "key_id": 12,
+          "method_class": "o1_cached",
+          "calls": 1200,
+          "p50_ms": 0.4,
+          "p95_ms": 1.2,
+          "p99_ms": 3.5
+         }
+        ]
        }
       }
      },
@@ -4045,7 +5215,10 @@
   "/v1/usage/quote": {
    "get": {
     "operationId": "get_v1_usage_quote",
-    "summary": "{hours_span, hours_known, unknown: [{from, to}], lines: [{method, upstream, calls, failed, refused, failed_by, refused_by, credits_charged, resp_bytes, p50_ms, p99_ms}], peak, plan}: one line per kind of quote, swap, prices and health call; upstream cquote_usd is a quote in USD, swap_gasless a gasless swap, cq1 the old GET quote path, prices_stream the price stream (prices: opens; wsStreamBytes: bytes sent, credits also in WebSocket usage), \"\" a call stopped before a route. failed is answered but not ok, refused stopped at the door, never both; refusals are counted on a method's \"\" line (refused null elsewhere), refused_by by reason ({\"rate\": 3}). failed_by counts failed calls by reason ({\"lamports_short\": 19}): the code or why error.data gave (where why is pair_unknown and direct_why is below_floor or dust_probe, that direct_why), a word for the error code when it gave none, temporary for any 5xx answer (retry). Calls from before reasons were kept have none, so it can sum to less than failed. With group=key there is one line per day, service key and kind of call, with utc_day and key_id (null: a key rotated or deleted since). p50_ms, p99_ms: ms over answered calls, else null. quote, swap and prices share the plan's rate: peak {rps, at, tried_rps, by_method} is the account's busiest second or null; plan {name, rps}. unknown lists the hours not counted yet; a number is never 0 for not known. A key_id that is not yours is 404. Answers are kept 60 s; with group=key each call reads afresh",
+    "tags": [
+     "Usage"
+    ],
+    "summary": "{hours_span, hours_known, unknown: [{from, to}], lines: [{method, upstream, calls, failed, refused, failed_by, refused_by, credits_charged, resp_bytes, p50_ms, p99_ms}], peak, plan, month}: one line per kind of quote, swap, prices and health call; upstream cquote_usd is a quote in USD, swap_gasless a gasless swap, cq1 the old GET quote path, prices_stream the price stream (prices: opens; wsStreamBytes: bytes sent, credits also in WebSocket usage), \"\" a call stopped before a route. failed is answered but not ok, refused stopped at the door, never both; refusals are counted on a method's \"\" line (refused null elsewhere), refused_by by reason ({\"rate\": 3}). failed_by counts failed calls by reason ({\"lamports_short\": 19}): the code or why error.data gave (where why is pair_unknown and direct_why is below_floor or dust_probe, that direct_why), a word for the error code when it gave none, temporary for any 5xx answer (retry). Calls from before reasons were kept have none, so it can sum to less than failed. With group=key there is one line per day, service key and kind of call, with utc_day and key_id (null: a key rotated or deleted since). p50_ms, p99_ms: ms over answered calls, else null. quote, swap and prices share the plan's rate: peak {rps, at, tried_rps, by_method} is the account's busiest second or null; plan {name, rps}. month {used, limit, added_left, resets_at, applies_from} counts this calendar month's quote and prices calls (UTC, all keys, swap calls never) against the plan's number: past it quotes run at 10 a second until resets_at, on the free plan they stop, and new swap calls with them, for each needs a quote; limit null is no number, added_left the added quotes left, used after the number and kept from month to month, applies_from the day a number begins, null once it holds. unknown lists the hours not counted yet; a number is never 0 for not known. A key_id that is not yours is 404. Answers are kept 60 s; with group=key each call reads afresh",
     "description": "Request: none; the same ?from=, ?to=, ?key_id= and ?group=key as GET /v1/usage.",
     "security": [
      {
@@ -4058,11 +5231,57 @@
     "x-scope": "usage:read",
     "responses": {
      "200": {
-      "description": "{hours_span, hours_known, unknown: [{from, to}], lines: [{method, upstream, calls, failed, refused, failed_by, refused_by, credits_charged, resp_bytes, p50_ms, p99_ms}], peak, plan}: one line per kind of quote, swap, prices and health call; upstream cquote_usd is a quote in USD, swap_gasless a gasless swap, cq1 the old GET quote path, prices_stream the price stream (prices: opens; wsStreamBytes: bytes sent, credits also in WebSocket usage), \"\" a call stopped before a route. failed is answered but not ok, refused stopped at the door, never both; refusals are counted on a method's \"\" line (refused null elsewhere), refused_by by reason ({\"rate\": 3}). failed_by counts failed calls by reason ({\"lamports_short\": 19}): the code or why error.data gave (where why is pair_unknown and direct_why is below_floor or dust_probe, that direct_why), a word for the error code when it gave none, temporary for any 5xx answer (retry). Calls from before reasons were kept have none, so it can sum to less than failed. With group=key there is one line per day, service key and kind of call, with utc_day and key_id (null: a key rotated or deleted since). p50_ms, p99_ms: ms over answered calls, else null. quote, swap and prices share the plan's rate: peak {rps, at, tried_rps, by_method} is the account's busiest second or null; plan {name, rps}. unknown lists the hours not counted yet; a number is never 0 for not known. A key_id that is not yours is 404. Answers are kept 60 s; with group=key each call reads afresh",
+      "description": "{hours_span, hours_known, unknown: [{from, to}], lines: [{method, upstream, calls, failed, refused, failed_by, refused_by, credits_charged, resp_bytes, p50_ms, p99_ms}], peak, plan, month}: one line per kind of quote, swap, prices and health call; upstream cquote_usd is a quote in USD, swap_gasless a gasless swap, cq1 the old GET quote path, prices_stream the price stream (prices: opens; wsStreamBytes: bytes sent, credits also in WebSocket usage), \"\" a call stopped before a route. failed is answered but not ok, refused stopped at the door, never both; refusals are counted on a method's \"\" line (refused null elsewhere), refused_by by reason ({\"rate\": 3}). failed_by counts failed calls by reason ({\"lamports_short\": 19}): the code or why error.data gave (where why is pair_unknown and direct_why is below_floor or dust_probe, that direct_why), a word for the error code when it gave none, temporary for any 5xx answer (retry). Calls from before reasons were kept have none, so it can sum to less than failed. With group=key there is one line per day, service key and kind of call, with utc_day and key_id (null: a key rotated or deleted since). p50_ms, p99_ms: ms over answered calls, else null. quote, swap and prices share the plan's rate: peak {rps, at, tried_rps, by_method} is the account's busiest second or null; plan {name, rps}. month {used, limit, added_left, resets_at, applies_from} counts this calendar month's quote and prices calls (UTC, all keys, swap calls never) against the plan's number: past it quotes run at 10 a second until resets_at, on the free plan they stop, and new swap calls with them, for each needs a quote; limit null is no number, added_left the added quotes left, used after the number and kept from month to month, applies_from the day a number begins, null once it holds. unknown lists the hours not counted yet; a number is never 0 for not known. A key_id that is not yours is 404. Answers are kept 60 s; with group=key each call reads afresh",
+      "headers": {
+       "x-request-id": {
+        "$ref": "#/components/headers/RequestId"
+       }
+      },
       "content": {
        "application/json": {
         "schema": {
          "$ref": "#/components/schemas/usage.QuoteUsage"
+        },
+        "example": {
+         "hours_span": 24,
+         "hours_known": 24,
+         "unknown": [],
+         "lines": [
+          {
+           "method": "quote",
+           "upstream": "cquote",
+           "calls": 40,
+           "failed": 1,
+           "refused": null,
+           "failed_by": {
+            "below_floor": 1
+           },
+           "refused_by": {},
+           "credits_charged": 0,
+           "resp_bytes": 52000,
+           "p50_ms": 2.7,
+           "p99_ms": 27.6
+          }
+         ],
+         "peak": {
+          "rps": 5,
+          "at": "2027-01-01T10:00:00Z",
+          "tried_rps": 5,
+          "by_method": {
+           "quote": 5
+          }
+         },
+         "plan": {
+          "name": "free",
+          "rps": 10
+         },
+         "month": {
+          "used": 41,
+          "limit": 1300000,
+          "added_left": 0,
+          "resets_at": "2027-02-01T00:00:00Z",
+          "applies_from": null
+         }
         }
        }
       }
@@ -4133,6 +5352,9 @@
   "/v1/account": {
    "get": {
     "operationId": "get_v1_account",
+    "tags": [
+     "Account"
+    ],
     "summary": "{account_id, email, wallet, status, created_at, tier, term, payments}: the plan and its term, and the last 24 payments",
     "description": "Request: none.",
     "security": [
@@ -4147,10 +5369,53 @@
     "responses": {
      "200": {
       "description": "{account_id, email, wallet, status, created_at, tier, term, payments}: the plan and its term, and the last 24 payments",
+      "headers": {
+       "x-request-id": {
+        "$ref": "#/components/headers/RequestId"
+       }
+      },
       "content": {
        "application/json": {
         "schema": {
          "$ref": "#/components/schemas/signup.AccountFull"
+        },
+        "example": {
+         "account_id": 100,
+         "email": "dev@example.com",
+         "wallet": null,
+         "status": "active",
+         "created_at": "2027-01-01T00:00:00Z",
+         "tier": "dev",
+         "term": {
+          "tier": "dev",
+          "status": "active",
+          "period_start": "2027-01-01T00:00:00Z",
+          "period_end": "2027-01-31T00:00:00Z",
+          "cancel_at_period_end": false,
+          "auto_renew": true,
+          "contract": false,
+          "linked": false
+         },
+         "payments": [
+          {
+           "amount_minor": 2000,
+           "currency": "usd",
+           "status": "succeeded",
+           "credits_granted": 10000000,
+           "received_at": "2027-01-01T00:00:00Z",
+           "module": null,
+           "plan": null,
+           "tier": "dev",
+           "id": 41,
+           "method": "card",
+           "reference": "in_...",
+           "payer": null,
+           "months": 1,
+           "mint": null,
+           "paid_at": "2027-01-01T00:00:00Z",
+           "document": true
+          }
+         ]
         }
        }
       }
@@ -4171,8 +5436,11 @@
    },
    "delete": {
     "operationId": "delete_v1_account",
+    "tags": [
+     "Account"
+    ],
     "summary": "{deleted, keys_revoked, renewals_stopped}",
-    "description": "Request: {confirm}: exactly \"DELETE\".",
+    "description": "Request: {confirm}: exactly \"DELETE\". GET /v1/account/deletion shows first what this ends, and changes nothing.",
     "security": [
      {
       "session": []
@@ -4182,10 +5450,20 @@
     "responses": {
      "200": {
       "description": "{deleted, keys_revoked, renewals_stopped}",
+      "headers": {
+       "x-request-id": {
+        "$ref": "#/components/headers/RequestId"
+       }
+      },
       "content": {
        "application/json": {
         "schema": {
          "$ref": "#/components/schemas/close.Deleted"
+        },
+        "example": {
+         "deleted": true,
+         "keys_revoked": 1,
+         "renewals_stopped": 1
         }
        }
       }
@@ -4218,6 +5496,9 @@
       "application/json": {
        "schema": {
         "$ref": "#/components/schemas/close.DeleteBody"
+       },
+       "example": {
+        "confirm": "DELETE"
        }
       }
      }
@@ -4227,6 +5508,9 @@
   "/v1/balance": {
    "get": {
     "operationId": "get_v1_balance",
+    "tags": [
+     "Billing"
+    ],
     "summary": "{granted, used, remaining, runway_secs}, in credits; runway_secs is how long the remaining credits last at the last 24 hours' use, in seconds, null with no use in 24 hours or when the use could not be read",
     "description": "Request: none.",
     "security": [
@@ -4241,10 +5525,27 @@
     "responses": {
      "200": {
       "description": "{granted, used, remaining, runway_secs}, in credits; runway_secs is how long the remaining credits last at the last 24 hours' use, in seconds, null with no use in 24 hours or when the use could not be read",
+      "headers": {
+       "x-request-id": {
+        "$ref": "#/components/headers/RequestId"
+       },
+       "x-ratelimit-limit": {
+        "$ref": "#/components/headers/ServiceRateLimit"
+       },
+       "credits-remaining": {
+        "$ref": "#/components/headers/CreditsRemaining"
+       }
+      },
       "content": {
        "application/json": {
         "schema": {
          "$ref": "#/components/schemas/balance.BalanceView"
+        },
+        "example": {
+         "granted": 10000000,
+         "used": 2500000,
+         "remaining": 7500000,
+         "runway_secs": 259200
         }
        }
       }
@@ -4267,6 +5568,9 @@
   "/v1/invoices": {
    "get": {
     "operationId": "get_v1_invoices",
+    "tags": [
+     "Billing"
+    ],
     "summary": "[{period_start, period_end, granted, used, current}]: credits per month, the running month first",
     "description": "Request: none.",
     "security": [
@@ -4281,6 +5585,11 @@
     "responses": {
      "200": {
       "description": "[{period_start, period_end, granted, used, current}]: credits per month, the running month first",
+      "headers": {
+       "x-request-id": {
+        "$ref": "#/components/headers/RequestId"
+       }
+      },
       "content": {
        "application/json": {
         "schema": {
@@ -4288,7 +5597,16 @@
          "items": {
           "$ref": "#/components/schemas/balance.InvoiceView"
          }
-        }
+        },
+        "example": [
+         {
+          "period_start": "2027-01-01T00:00:00Z",
+          "period_end": "2027-01-31T00:00:00Z",
+          "granted": 10000000,
+          "used": 2500000,
+          "current": true
+         }
+        ]
        }
       }
      },
@@ -4310,7 +5628,10 @@
   "/v1/payments": {
    "get": {
     "operationId": "get_v1_payments",
-    "summary": "your payments, newest first, 1,000 at most: id, amount_minor, currency, status, method, tier or module and plan, months, credits (true for a credits block, which has no months), credits_granted, reference, paid_at",
+    "tags": [
+     "Billing"
+    ],
+    "summary": "your payments, newest first, 1,000 at most: id, amount_minor, currency, status, method, tier or module and plan, months, credits (true for a credits block, which has no months), quotes (the quotes a quotes block added, no months either), credits_granted, reference, paid_at",
     "description": "Request: none.",
     "security": [
      {
@@ -4323,7 +5644,12 @@
     "x-scope": "account:read",
     "responses": {
      "200": {
-      "description": "your payments, newest first, 1,000 at most: id, amount_minor, currency, status, method, tier or module and plan, months, credits (true for a credits block, which has no months), credits_granted, reference, paid_at",
+      "description": "your payments, newest first, 1,000 at most: id, amount_minor, currency, status, method, tier or module and plan, months, credits (true for a credits block, which has no months), quotes (the quotes a quotes block added, no months either), credits_granted, reference, paid_at",
+      "headers": {
+       "x-request-id": {
+        "$ref": "#/components/headers/RequestId"
+       }
+      },
       "content": {
        "application/json": {
         "schema": {
@@ -4331,7 +5657,27 @@
          "items": {
           "$ref": "#/components/schemas/signup.PaymentView"
          }
-        }
+        },
+        "example": [
+         {
+          "amount_minor": 2000,
+          "currency": "usd",
+          "status": "succeeded",
+          "credits_granted": 10000000,
+          "received_at": "2027-01-01T00:00:00Z",
+          "module": null,
+          "plan": null,
+          "tier": "dev",
+          "id": 41,
+          "method": "card",
+          "reference": "in_...",
+          "payer": null,
+          "months": 1,
+          "mint": null,
+          "paid_at": "2027-01-01T00:00:00Z",
+          "document": true
+         }
+        ]
        }
       }
      },
@@ -4353,6 +5699,9 @@
   "/v1/modules": {
    "get": {
     "operationId": "get_v1_modules",
+    "tags": [
+     "Billing"
+    ],
     "summary": "every module with its plans and what the account holds of it",
     "description": "Request: none.",
     "security": [
@@ -4367,6 +5716,11 @@
     "responses": {
      "200": {
       "description": "every module with its plans and what the account holds of it",
+      "headers": {
+       "x-request-id": {
+        "$ref": "#/components/headers/RequestId"
+       }
+      },
       "content": {
        "application/json": {
         "schema": {
@@ -4374,7 +5728,36 @@
          "items": {
           "$ref": "#/components/schemas/modules.ModuleView"
          }
-        }
+        },
+        "example": [
+         {
+          "module": "quote",
+          "label": "Quote API",
+          "blurb": "Price quotes over the same keyed door.",
+          "available": true,
+          "enabled": true,
+          "plan": "free",
+          "status": "active",
+          "cancel_at_period_end": null,
+          "period_start": null,
+          "period_end": null,
+          "auto_renew": false,
+          "contract": false,
+          "linked": false,
+          "plans": [
+           {
+            "plan": "free",
+            "amount_minor": 0,
+            "currency": "usd",
+            "sellable": false,
+            "recurring": false,
+            "card": false,
+            "rps": 10,
+            "rpm": 600
+           }
+          ]
+         }
+        ]
        }
       }
      },
@@ -4396,6 +5779,9 @@
   "/v1/billing/crypto-intent/{id}": {
    "get": {
     "operationId": "get_v1_billing_crypto_intent_id",
+    "tags": [
+     "Billing"
+    ],
     "summary": "one on-chain payment of yours and its status: open, paid, held or expired",
     "description": "Request: none.",
     "security": [
@@ -4410,10 +5796,35 @@
     "responses": {
      "200": {
       "description": "one on-chain payment of yours and its status: open, paid, held or expired",
+      "headers": {
+       "x-request-id": {
+        "$ref": "#/components/headers/RequestId"
+       }
+      },
       "content": {
        "application/json": {
         "schema": {
          "$ref": "#/components/schemas/crypto.IntentResp"
+        },
+        "example": {
+         "intent_id": 9,
+         "status": "paid",
+         "recipient": "<our wallet>",
+         "mint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+         "decimals": 6,
+         "amount": 40000000,
+         "amount_ui": "40",
+         "reference": "<one-use address>",
+         "expiry": "2027-01-01T01:00:00Z",
+         "expiry_unix": 1798765200,
+         "credits": "dev",
+         "blocks": 2,
+         "months": 1,
+         "amount_minor": 4000,
+         "currency": "usd",
+         "solana_pay_url": "solana:<our wallet>?amount=40&spl-token=EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v&reference=<one-use address>",
+         "refused": [],
+         "signature": "<signature>"
         }
        }
       }
@@ -4453,6 +5864,9 @@
   "/v1/modules/{module}": {
    "post": {
     "operationId": "post_v1_modules_module",
+    "tags": [
+     "Billing"
+    ],
     "summary": "the module as the account now holds it; 409 \"module not available yet\", 429 past the change limit",
     "description": "Request: {plan}, or {} for the cheapest: a plan with no price (a priced one is 400 \"plan '<name>' must be purchased\").",
     "security": [
@@ -4467,10 +5881,42 @@
     "responses": {
      "200": {
       "description": "the module as the account now holds it; 409 \"module not available yet\", 429 past the change limit",
+      "headers": {
+       "x-request-id": {
+        "$ref": "#/components/headers/RequestId"
+       }
+      },
       "content": {
        "application/json": {
         "schema": {
          "$ref": "#/components/schemas/modules.ModuleView"
+        },
+        "example": {
+         "module": "quote",
+         "label": "Quote API",
+         "blurb": "Price quotes over the same keyed door.",
+         "available": true,
+         "enabled": true,
+         "plan": "free",
+         "status": "active",
+         "cancel_at_period_end": null,
+         "period_start": null,
+         "period_end": null,
+         "auto_renew": false,
+         "contract": false,
+         "linked": false,
+         "plans": [
+          {
+           "plan": "free",
+           "amount_minor": 0,
+           "currency": "usd",
+           "sellable": false,
+           "recurring": false,
+           "card": false,
+           "rps": 10,
+           "rpm": 600
+          }
+         ]
         }
        }
       }
@@ -4526,6 +5972,9 @@
    },
    "delete": {
     "operationId": "delete_v1_modules_module",
+    "tags": [
+     "Billing"
+    ],
     "summary": "the module as the account now holds it, removed",
     "description": "Request: none.",
     "security": [
@@ -4537,10 +5986,42 @@
     "responses": {
      "200": {
       "description": "the module as the account now holds it, removed",
+      "headers": {
+       "x-request-id": {
+        "$ref": "#/components/headers/RequestId"
+       }
+      },
       "content": {
        "application/json": {
         "schema": {
          "$ref": "#/components/schemas/modules.ModuleView"
+        },
+        "example": {
+         "module": "quote",
+         "label": "Quote API",
+         "blurb": "Price quotes over the same keyed door.",
+         "available": true,
+         "enabled": false,
+         "plan": null,
+         "status": null,
+         "cancel_at_period_end": null,
+         "period_start": null,
+         "period_end": null,
+         "auto_renew": false,
+         "contract": false,
+         "linked": false,
+         "plans": [
+          {
+           "plan": "free",
+           "amount_minor": 0,
+           "currency": "usd",
+           "sellable": false,
+           "recurring": false,
+           "card": false,
+           "rps": 10,
+           "rpm": 600
+          }
+         ]
         }
        }
       }
@@ -4579,8 +6060,11 @@
   "/v1/billing/crypto-intent": {
    "post": {
     "operationId": "post_v1_billing_crypto_intent",
+    "tags": [
+     "Billing"
+    ],
     "summary": "one on-chain payment to make: recipient, amount, reference, expiry, and a ready transaction (tx) when payer is given. From a key any other body is 403 \"an account API key buys credits only: plans and modules are bought in the dashboard\", and over 10 of these in 10 minutes 429 \"too many payment intents\"",
-    "description": "Request: {credits, blocks, mint, payer}: credits is your running paid plan's name, blocks 1, 2 or 5 (1 when left out), mint the USDC or USDT mint (USDC when left out), payer the wallet that will sign. A key sends only these; a session can also send {tier} or {module, plan} with months, to buy a plan.",
+    "description": "Request: {credits, blocks, mint, payer}: credits is your running paid plan's name, blocks 1, 2 or 5 (1 when left out), mint the USDC or USDT mint (USDC when left out), payer the wallet that will sign. A key sends only these; a session can also send {tier} or {module, plan} with months, to buy a plan. Safe to repeat: the same purchase answers the intent already open, until 5 minutes before it expires.",
     "security": [
      {
       "accountApiKey": []
@@ -4593,10 +6077,34 @@
     "responses": {
      "200": {
       "description": "one on-chain payment to make: recipient, amount, reference, expiry, and a ready transaction (tx) when payer is given. From a key any other body is 403 \"an account API key buys credits only: plans and modules are bought in the dashboard\", and over 10 of these in 10 minutes 429 \"too many payment intents\"",
+      "headers": {
+       "x-request-id": {
+        "$ref": "#/components/headers/RequestId"
+       }
+      },
       "content": {
        "application/json": {
         "schema": {
          "$ref": "#/components/schemas/crypto.IntentResp"
+        },
+        "example": {
+         "intent_id": 9,
+         "status": "open",
+         "recipient": "<our wallet>",
+         "mint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+         "decimals": 6,
+         "amount": 40000000,
+         "amount_ui": "40",
+         "reference": "<one-use address>",
+         "expiry": "2027-01-01T01:00:00Z",
+         "expiry_unix": 1798765200,
+         "credits": "dev",
+         "blocks": 2,
+         "months": 1,
+         "amount_minor": 4000,
+         "currency": "usd",
+         "solana_pay_url": "solana:<our wallet>?amount=40&spl-token=EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v&reference=<one-use address>",
+         "refused": []
         }
        }
       }
@@ -4643,6 +6151,9 @@
   "/v1/api-key": {
    "get": {
     "operationId": "get_v1_api_key",
+    "tags": [
+     "Account API keys"
+    ],
     "summary": "the calling key's own record",
     "description": "Request: none.",
     "security": [
@@ -4654,10 +6165,34 @@
     "responses": {
      "200": {
       "description": "the calling key's own record",
+      "headers": {
+       "x-request-id": {
+        "$ref": "#/components/headers/RequestId"
+       }
+      },
       "content": {
        "application/json": {
         "schema": {
          "$ref": "#/components/schemas/account_keys.KeyView"
+        },
+        "example": {
+         "api_key_id": 3,
+         "name": "ci-agent",
+         "prefix": "c_acct_...",
+         "access": "full",
+         "scopes": [
+          "keys:read",
+          "keys:write",
+          "webhooks:read",
+          "webhooks:write",
+          "usage:read",
+          "account:read",
+          "modules:write"
+         ],
+         "ip_allow": [],
+         "created_at": "2027-01-01T00:00:00Z",
+         "expires_at": "2027-04-01T00:00:00Z",
+         "last_used_at": null
         }
        }
       }
@@ -4680,6 +6215,9 @@
   "/v1/account/api-keys/{id}/activity": {
    "get": {
     "operationId": "get_v1_account_api_keys_id_activity",
+    "tags": [
+     "Account API keys"
+    ],
     "summary": "[{ts, action, request_id, detail}]: what the key changed, newest first; another key's id is 404",
     "description": "Request: none; ?limit= (50, at most 200), ?before= (a Unix-ms time).",
     "security": [
@@ -4694,6 +6232,11 @@
     "responses": {
      "200": {
       "description": "[{ts, action, request_id, detail}]: what the key changed, newest first; another key's id is 404",
+      "headers": {
+       "x-request-id": {
+        "$ref": "#/components/headers/RequestId"
+       }
+      },
       "content": {
        "application/json": {
         "schema": {
@@ -4701,7 +6244,19 @@
          "items": {
           "$ref": "#/components/schemas/account_keys.Activity"
          }
-        }
+        },
+        "example": [
+         {
+          "ts": 1798761600000,
+          "action": "webhook.create",
+          "request_id": "<x-request-id>",
+          "detail": {
+           "webhook_id": 7,
+           "key_id": 12,
+           "addresses": 1
+          }
+         }
+        ]
        }
       }
      },
@@ -4738,20 +6293,24 @@
       "name": "limit",
       "in": "query",
       "required": false,
-      "description": "50 when left out, 200 at most",
+      "description": "rows in the answer; a number above 200 reads as 200. The last page is the one with fewer rows than this",
       "schema": {
        "type": "integer",
-       "format": "int64"
+       "minimum": 1,
+       "maximum": 200,
+       "default": 50
       }
      },
      {
       "name": "before",
       "in": "query",
       "required": false,
-      "description": "a Unix-ms time",
+      "description": "a Unix-ms time: the rows older than it; the last row's ts for the next page",
       "schema": {
        "type": "integer",
-       "format": "int64"
+       "format": "int64",
+       "minimum": 0,
+       "maximum": 253402300799999
       }
      }
     ]
@@ -4760,8 +6319,11 @@
   "/v1/account/api-keys": {
    "post": {
     "operationId": "post_v1_account_api_keys",
+    "tags": [
+     "Account API keys"
+    ],
     "summary": "the new key's record with its raw_key, this once; 409 at 5 live keys, 403 while the account is not active",
-    "description": "Request: {name, access, expires_in_days, ip_allow}: name 1 to 48 characters and access \"full\" or \"read\", both required; expires_in_days 30, 90 or 365 (null or left out: no expiry); ip_allow up to 16 addresses or CIDRs (left out: any address).",
+    "description": "Request: {name, access, expires_in_days, ip_allow}: name 1 to 48 characters and access \"full\" or \"read\", both required; expires_in_days 30, 90 or 365 (null or left out: no expiry); ip_allow up to 16 addresses or CIDRs (left out: any address). Not safe to repeat: each call makes another key. After a lost answer read GET /v1/account/api-keys first.",
     "security": [
      {
       "session": []
@@ -4771,10 +6333,35 @@
     "responses": {
      "200": {
       "description": "the new key's record with its raw_key, this once; 409 at 5 live keys, 403 while the account is not active",
+      "headers": {
+       "x-request-id": {
+        "$ref": "#/components/headers/RequestId"
+       }
+      },
       "content": {
        "application/json": {
         "schema": {
          "$ref": "#/components/schemas/account_keys.Created"
+        },
+        "example": {
+         "api_key_id": 3,
+         "name": "ci-agent",
+         "prefix": "c_acct_...",
+         "access": "full",
+         "scopes": [
+          "keys:read",
+          "keys:write",
+          "webhooks:read",
+          "webhooks:write",
+          "usage:read",
+          "account:read",
+          "modules:write"
+         ],
+         "ip_allow": [],
+         "created_at": "2027-01-01T00:00:00Z",
+         "expires_at": "2027-04-01T00:00:00Z",
+         "last_used_at": null,
+         "raw_key": "c_acct_..."
         }
        }
       }
@@ -4820,6 +6407,9 @@
    },
    "get": {
     "operationId": "get_v1_account_api_keys",
+    "tags": [
+     "Account API keys"
+    ],
     "summary": "the live keys' records, newest first",
     "description": "Request: none.",
     "security": [
@@ -4831,6 +6421,11 @@
     "responses": {
      "200": {
       "description": "the live keys' records, newest first",
+      "headers": {
+       "x-request-id": {
+        "$ref": "#/components/headers/RequestId"
+       }
+      },
       "content": {
        "application/json": {
         "schema": {
@@ -4838,7 +6433,28 @@
          "items": {
           "$ref": "#/components/schemas/account_keys.KeyView"
          }
-        }
+        },
+        "example": [
+         {
+          "api_key_id": 3,
+          "name": "ci-agent",
+          "prefix": "c_acct_...",
+          "access": "full",
+          "scopes": [
+           "keys:read",
+           "keys:write",
+           "webhooks:read",
+           "webhooks:write",
+           "usage:read",
+           "account:read",
+           "modules:write"
+          ],
+          "ip_allow": [],
+          "created_at": "2027-01-01T00:00:00Z",
+          "expires_at": "2027-04-01T00:00:00Z",
+          "last_used_at": null
+         }
+        ]
        }
       }
      },
@@ -4860,6 +6476,9 @@
   "/v1/account/api-keys/{id}": {
    "delete": {
     "operationId": "delete_v1_account_api_keys_id",
+    "tags": [
+     "Account API keys"
+    ],
     "summary": "{api_key_id, revoked}; a repeat answers the same",
     "description": "Request: none.",
     "security": [
@@ -4871,10 +6490,19 @@
     "responses": {
      "200": {
       "description": "{api_key_id, revoked}; a repeat answers the same",
+      "headers": {
+       "x-request-id": {
+        "$ref": "#/components/headers/RequestId"
+       }
+      },
       "content": {
        "application/json": {
         "schema": {
          "$ref": "#/components/schemas/account_keys.Revoked"
+        },
+        "example": {
+         "api_key_id": 3,
+         "revoked": true
         }
        }
       }
@@ -4914,6 +6542,9 @@
   "/v1/signup/challenge": {
    "get": {
     "operationId": "get_v1_signup_challenge",
+    "tags": [
+     "Sign-in"
+    ],
     "summary": "{challenge, difficulty}: a one-use proof-of-work puzzle; every POST /v1/login/pin takes a solved one, and so does a first wallet sign-in",
     "description": "Request: none.",
     "security": [],
@@ -4921,10 +6552,19 @@
     "responses": {
      "200": {
       "description": "{challenge, difficulty}: a one-use proof-of-work puzzle; every POST /v1/login/pin takes a solved one, and so does a first wallet sign-in",
+      "headers": {
+       "x-request-id": {
+        "$ref": "#/components/headers/RequestId"
+       }
+      },
       "content": {
        "application/json": {
         "schema": {
          "$ref": "#/components/schemas/signup.ChallengeResp"
+        },
+        "example": {
+         "challenge": "<challenge>",
+         "difficulty": 18
         }
        }
       }
@@ -4941,6 +6581,9 @@
   "/v1/terms": {
    "get": {
     "operationId": "get_v1_terms",
+    "tags": [
+     "Sign-in"
+    ],
     "summary": "{version, url}: the terms a new account accepts; an empty version means none are asked",
     "description": "Request: none.",
     "security": [],
@@ -4948,10 +6591,19 @@
     "responses": {
      "200": {
       "description": "{version, url}: the terms a new account accepts; an empty version means none are asked",
+      "headers": {
+       "x-request-id": {
+        "$ref": "#/components/headers/RequestId"
+       }
+      },
       "content": {
        "application/json": {
         "schema": {
          "$ref": "#/components/schemas/signup.Terms"
+        },
+        "example": {
+         "version": "November 14, 2026",
+         "url": "https://carbium.sh/terms"
         }
        }
       }
@@ -4968,6 +6620,9 @@
   "/v1/plans": {
    "get": {
     "operationId": "get_v1_plans",
+    "tags": [
+     "Billing"
+    ],
     "summary": "{plans, quote}: every plan and Quote plan with its price; with a session, what this account can buy",
     "description": "Request: none.",
     "security": [
@@ -4980,10 +6635,46 @@
     "responses": {
      "200": {
       "description": "{plans, quote}: every plan and Quote plan with its price; with a session, what this account can buy",
+      "headers": {
+       "x-request-id": {
+        "$ref": "#/components/headers/RequestId"
+       }
+      },
       "content": {
        "application/json": {
         "schema": {
          "$ref": "#/components/schemas/billing.PlansResp"
+        },
+        "example": {
+         "plans": [
+          {
+           "tier": "dev",
+           "amount_minor": 2000,
+           "currency": "usd",
+           "period": "month",
+           "sellable": true,
+           "recurring": true,
+           "card": true,
+           "credit_grant": 10000000
+          }
+         ],
+         "quote": [
+          {
+           "plan": "free",
+           "amount_minor": 0,
+           "currency": "usd",
+           "sellable": false,
+           "recurring": false,
+           "card": false,
+           "rps": 10,
+           "rpm": 600
+          }
+         ],
+         "credit_blocks": [
+          1,
+          2,
+          5
+         ]
         }
        }
       }
@@ -5000,13 +6691,21 @@
   "/v1/auth/wallet": {
    "post": {
     "operationId": "post_v1_auth_wallet",
+    "tags": [
+     "Sign-in"
+    ],
     "summary": "{nonce_token, message} for \"challenge\"; {session_token, account} for \"verify\"",
-    "description": "Request: {step, wallet}: step \"challenge\" answers a message to sign; step \"verify\" takes nonce_token and signature (and pow on a first sign-in).",
+    "description": "Request: {step, wallet}: step \"challenge\" answers a message to sign; step \"verify\" takes nonce_token and signature (and pow on a first sign-in). The first sign-in of a wallet creates the account and its first API key.",
     "security": [],
     "x-scope": null,
     "responses": {
      "200": {
       "description": "{nonce_token, message} for \"challenge\"; {session_token, account} for \"verify\"",
+      "headers": {
+       "x-request-id": {
+        "$ref": "#/components/headers/RequestId"
+       }
+      },
       "content": {
        "application/json": {
         "schema": {
@@ -5018,6 +6717,10 @@
            "$ref": "#/components/schemas/signup.SessionResp"
           }
          ]
+        },
+        "example": {
+         "nonce_token": "<nonce_token>",
+         "message": "<the text to sign>"
         }
        }
       }
@@ -5047,6 +6750,10 @@
       "application/json": {
        "schema": {
         "$ref": "#/components/schemas/wallet.LoginReq"
+       },
+       "example": {
+        "step": "challenge",
+        "wallet": "<your wallet>"
        }
       }
      }
@@ -5056,6 +6763,9 @@
   "/v1/login/pin": {
    "post": {
     "operationId": "post_v1_login_pin",
+    "tags": [
+     "Sign-in"
+    ],
     "summary": "{pin_token}: a six-digit code is mailed. 400 without a valid pow or the current terms_version; 429 after too many sign-in calls from one IP address; a new address may also get 403 (its network is refused), 429 (too many new accounts from its IP address in 24 hours) or 409 (another request opened the same address first)",
     "description": "Request: {email, pow, terms_version}: pow from a new GET /v1/signup/challenge on every request, for every address; terms_version from GET /v1/terms.",
     "security": [],
@@ -5063,10 +6773,18 @@
     "responses": {
      "200": {
       "description": "{pin_token}: a six-digit code is mailed. 400 without a valid pow or the current terms_version; 429 after too many sign-in calls from one IP address; a new address may also get 403 (its network is refused), 429 (too many new accounts from its IP address in 24 hours) or 409 (another request opened the same address first)",
+      "headers": {
+       "x-request-id": {
+        "$ref": "#/components/headers/RequestId"
+       }
+      },
       "content": {
        "application/json": {
         "schema": {
          "$ref": "#/components/schemas/signup.PinStartResp"
+        },
+        "example": {
+         "pin_token": "<pin_token>"
         }
        }
       }
@@ -5096,6 +6814,14 @@
       "application/json": {
        "schema": {
         "$ref": "#/components/schemas/signup.PinStartReq"
+       },
+       "example": {
+        "email": "dev@example.com",
+        "pow": {
+         "challenge": "<challenge>",
+         "nonce": 123456
+        },
+        "terms_version": "November 14, 2026"
        }
       }
      }
@@ -5105,6 +6831,9 @@
   "/v1/login/pin/verify": {
    "post": {
     "operationId": "post_v1_login_pin_verify",
+    "tags": [
+     "Sign-in"
+    ],
     "summary": "{session_token, account}",
     "description": "Request: {pin_token, code}.",
     "security": [],
@@ -5112,10 +6841,26 @@
     "responses": {
      "200": {
       "description": "{session_token, account}",
+      "headers": {
+       "x-request-id": {
+        "$ref": "#/components/headers/RequestId"
+       }
+      },
       "content": {
        "application/json": {
         "schema": {
          "$ref": "#/components/schemas/signup.SessionResp"
+        },
+        "example": {
+         "session_token": "<session token>",
+         "account": {
+          "account_id": 100,
+          "email": "dev@example.com",
+          "wallet": null,
+          "status": "active",
+          "created_at": "2027-01-01T00:00:00Z",
+          "tier": "dev"
+         }
         }
        }
       }
@@ -5145,6 +6890,10 @@
       "application/json": {
        "schema": {
         "$ref": "#/components/schemas/signup.PinVerifyReq"
+       },
+       "example": {
+        "pin_token": "<pin_token>",
+        "code": "123456"
        }
       }
      }
@@ -5154,6 +6903,9 @@
   "/v1/logout": {
    "post": {
     "operationId": "post_v1_logout",
+    "tags": [
+     "Sign-in"
+    ],
     "summary": "204, no body: every session of the account ends",
     "description": "Request: none.",
     "security": [
@@ -5164,7 +6916,12 @@
     "x-scope": null,
     "responses": {
      "204": {
-      "description": "204, no body: every session of the account ends"
+      "description": "204, no body: every session of the account ends",
+      "headers": {
+       "x-request-id": {
+        "$ref": "#/components/headers/RequestId"
+       }
+      }
      },
      "401": {
       "$ref": "#/components/responses/Unauthorized"
@@ -5184,6 +6941,9 @@
   "/v1/account/link-wallet": {
    "post": {
     "operationId": "post_v1_account_link_wallet",
+    "tags": [
+     "Account"
+    ],
     "summary": "{nonce_token, message} for \"nonce\"; the account with a new session_token for \"link\" (the old sessions end)",
     "description": "Request: {step, wallet}: step \"nonce\" answers a message to sign; step \"link\" takes nonce_token and signature.",
     "security": [
@@ -5195,6 +6955,11 @@
     "responses": {
      "200": {
       "description": "{nonce_token, message} for \"nonce\"; the account with a new session_token for \"link\" (the old sessions end)",
+      "headers": {
+       "x-request-id": {
+        "$ref": "#/components/headers/RequestId"
+       }
+      },
       "content": {
        "application/json": {
         "schema": {
@@ -5206,6 +6971,10 @@
            "$ref": "#/components/schemas/wallet.LinkedResp"
           }
          ]
+        },
+        "example": {
+         "nonce_token": "<nonce_token>",
+         "message": "<the text to sign>"
         }
        }
       }
@@ -5238,6 +7007,10 @@
       "application/json": {
        "schema": {
         "$ref": "#/components/schemas/wallet.LinkReq"
+       },
+       "example": {
+        "step": "nonce",
+        "wallet": "<your wallet>"
        }
       }
      }
@@ -5247,6 +7020,9 @@
   "/v1/keys/{id}/secret": {
    "post": {
     "operationId": "post_v1_keys_id_secret",
+    "tags": [
+     "Service keys"
+    ],
     "summary": "{available, raw_key}: the key's value while the account still holds it, else available false",
     "description": "Request: none.",
     "security": [
@@ -5258,10 +7034,19 @@
     "responses": {
      "200": {
       "description": "{available, raw_key}: the key's value while the account still holds it, else available false",
+      "headers": {
+       "x-request-id": {
+        "$ref": "#/components/headers/RequestId"
+       }
+      },
       "content": {
        "application/json": {
         "schema": {
          "$ref": "#/components/schemas/keys.SecretResp"
+        },
+        "example": {
+         "available": true,
+         "raw_key": "c_serv_..."
         }
        }
       }
@@ -5301,8 +7086,11 @@
   "/v1/billing/checkout": {
    "post": {
     "operationId": "post_v1_billing_checkout",
-    "summary": "{url, session_id, amount_minor, currency, recurring, term or credits}: the card checkout page to open",
-    "description": "Request: {tier} for a plan, {module, plan} for a module plan, or {credits: tier, blocks} for credits on your running plan (1, 2 or 5 times its monthly credits at as many times its price, the plan and its term unchanged); recurring for a card subscription.",
+    "tags": [
+     "Billing"
+    ],
+    "summary": "{url, session_id, amount_minor, currency, recurring, term, credits or quotes}: the card checkout page to open",
+    "description": "Request: {tier} for a plan, {module, plan} for a module plan, or {credits: tier, blocks} for credits on your running plan (1, 2 or 5 times its monthly credits at as many times its price, the plan and its term unchanged), or {quotes: plan, blocks} for quotes on your running paid quote plan, the same way; recurring for a card subscription.",
     "security": [
      {
       "session": []
@@ -5311,11 +7099,24 @@
     "x-scope": null,
     "responses": {
      "200": {
-      "description": "{url, session_id, amount_minor, currency, recurring, term or credits}: the card checkout page to open",
+      "description": "{url, session_id, amount_minor, currency, recurring, term, credits or quotes}: the card checkout page to open",
+      "headers": {
+       "x-request-id": {
+        "$ref": "#/components/headers/RequestId"
+       }
+      },
       "content": {
        "application/json": {
         "schema": {
          "$ref": "#/components/schemas/billing.CheckoutResp"
+        },
+        "example": {
+         "url": "https://<the card checkout page>",
+         "session_id": "<session_id>",
+         "tier": "dev",
+         "amount_minor": 2000,
+         "currency": "usd",
+         "recurring": true
         }
        }
       }
@@ -5348,6 +7149,10 @@
       "application/json": {
        "schema": {
         "$ref": "#/components/schemas/billing.CheckoutReq"
+       },
+       "example": {
+        "tier": "dev",
+        "recurring": true
        }
       }
      }
@@ -5357,6 +7162,9 @@
   "/v1/billing/portal": {
    "post": {
     "operationId": "post_v1_billing_portal",
+    "tags": [
+     "Billing"
+    ],
     "summary": "{url}: the card provider's page for the subscription",
     "description": "Request: none; ?module=.",
     "security": [
@@ -5368,10 +7176,18 @@
     "responses": {
      "200": {
       "description": "{url}: the card provider's page for the subscription",
+      "headers": {
+       "x-request-id": {
+        "$ref": "#/components/headers/RequestId"
+       }
+      },
       "content": {
        "application/json": {
         "schema": {
          "$ref": "#/components/schemas/billing.PortalResp"
+        },
+        "example": {
+         "url": "https://<the card provider's page>"
         }
        }
       }
@@ -5411,6 +7227,9 @@
   "/v1/billing/renewal": {
    "post": {
     "operationId": "post_v1_billing_renewal",
+    "tags": [
+     "Billing"
+    ],
     "summary": "{module, renews, ends_at}: the renewal is cancelled, the term runs to its end; 409 when there is none",
     "description": "Request: none; ?module=.",
     "security": [
@@ -5422,10 +7241,20 @@
     "responses": {
      "200": {
       "description": "{module, renews, ends_at}: the renewal is cancelled, the term runs to its end; 409 when there is none",
+      "headers": {
+       "x-request-id": {
+        "$ref": "#/components/headers/RequestId"
+       }
+      },
       "content": {
        "application/json": {
         "schema": {
          "$ref": "#/components/schemas/billing.RenewalView"
+        },
+        "example": {
+         "module": null,
+         "renews": false,
+         "ends_at": "2027-01-31T00:00:00Z"
         }
        }
       }
@@ -5463,6 +7292,9 @@
    },
    "delete": {
     "operationId": "delete_v1_billing_renewal",
+    "tags": [
+     "Billing"
+    ],
     "summary": "{module, renews, ends_at}: the cancelled renewal is resumed; 409 when there is none",
     "description": "Request: none; ?module=.",
     "security": [
@@ -5474,10 +7306,20 @@
     "responses": {
      "200": {
       "description": "{module, renews, ends_at}: the cancelled renewal is resumed; 409 when there is none",
+      "headers": {
+       "x-request-id": {
+        "$ref": "#/components/headers/RequestId"
+       }
+      },
       "content": {
        "application/json": {
         "schema": {
          "$ref": "#/components/schemas/billing.RenewalView"
+        },
+        "example": {
+         "module": null,
+         "renews": true,
+         "ends_at": "2027-01-31T00:00:00Z"
         }
        }
       }
@@ -5517,6 +7359,9 @@
   "/v1/account/deletion": {
    "get": {
     "operationId": "get_v1_account_deletion",
+    "tags": [
+     "Account"
+    ],
     "summary": "{confirm, blocked, keys, credits_remaining, terms}: what deleting the account would end",
     "description": "Request: none.",
     "security": [
@@ -5528,10 +7373,29 @@
     "responses": {
      "200": {
       "description": "{confirm, blocked, keys, credits_remaining, terms}: what deleting the account would end",
+      "headers": {
+       "x-request-id": {
+        "$ref": "#/components/headers/RequestId"
+       }
+      },
       "content": {
        "application/json": {
         "schema": {
          "$ref": "#/components/schemas/close.DeletionView"
+        },
+        "example": {
+         "confirm": "DELETE",
+         "blocked": null,
+         "keys": 1,
+         "credits_remaining": 7500000,
+         "terms": [
+          {
+           "module": null,
+           "plan": "dev",
+           "ends_at": "2027-01-31T00:00:00Z",
+           "renews": true
+          }
+         ]
         }
        }
       }
@@ -5554,6 +7418,9 @@
   "/v1/payments/{id}/document": {
    "get": {
     "operationId": "get_v1_payments_id_document",
+    "tags": [
+     "Billing"
+    ],
     "summary": "{pdf, page}: the card provider's receipt links; an on-chain payment is 404",
     "description": "Request: none.",
     "security": [
@@ -5565,10 +7432,19 @@
     "responses": {
      "200": {
       "description": "{pdf, page}: the card provider's receipt links; an on-chain payment is 404",
+      "headers": {
+       "x-request-id": {
+        "$ref": "#/components/headers/RequestId"
+       }
+      },
       "content": {
        "application/json": {
         "schema": {
          "$ref": "#/components/schemas/billing.DocumentResp"
+        },
+        "example": {
+         "pdf": "https://<the receipt as a pdf>",
+         "page": "https://<the receipt's page>"
         }
        }
       }
@@ -5603,6 +7479,189 @@
       }
      }
     ]
+   }
+  }
+ },
+ "webhooks": {
+  "delivery": {
+   "post": {
+    "operationId": "webhook_delivery",
+    "tags": [
+     "Webhooks"
+    ],
+    "summary": "one finalized transaction, sent to your webhook's url: a list of exactly one. A body that would pass 65,536 bytes comes short, with truncated true; POST /v1/webhooks/{id}/test sends the test shape",
+    "description": "Check webhook-signature before you trust the body: \"v1,\" and the base64 HMAC-SHA256 of \"{webhook-id}.{webhook-timestamp}.{body}\", keyed with the base64-decoded text after whsec_; for a day after a rotation there are two, with a space between. A delivery that fails is sent again with the same webhook-id, 8 tries in all. Docs: https://carbium.sh/docs/webhooks",
+    "security": [],
+    "parameters": [
+     {
+      "name": "webhook-id",
+      "in": "header",
+      "required": true,
+      "description": "the event's id, the same on every try",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "webhook-timestamp",
+      "in": "header",
+      "required": true,
+      "description": "Unix seconds of this try; each try is signed again",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "webhook-signature",
+      "in": "header",
+      "required": true,
+      "description": "one signature, or two with a space between",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "authorization",
+      "in": "header",
+      "required": false,
+      "description": "the webhook's auth_header, when it has one",
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "array",
+        "minItems": 1,
+        "maxItems": 1,
+        "items": {
+         "oneOf": [
+          {
+           "$ref": "#/components/schemas/delivery.Transaction"
+          },
+          {
+           "$ref": "#/components/schemas/delivery.Short"
+          },
+          {
+           "$ref": "#/components/schemas/delivery.Test"
+          }
+         ]
+        }
+       },
+       "examples": {
+        "whole": {
+         "value": [
+          {
+           "slot": 486599482,
+           "blockTime": 1798761600,
+           "indexWithinBlock": 7,
+           "transaction": {
+            "signatures": [
+             "<signature>"
+            ],
+            "message": {
+             "header": {
+              "numRequiredSignatures": 1,
+              "numReadonlySignedAccounts": 0,
+              "numReadonlyUnsignedAccounts": 1
+             },
+             "accountKeys": [
+              "<sender>",
+              "<your address>",
+              "11111111111111111111111111111111"
+             ],
+             "recentBlockhash": "<blockhash>",
+             "instructions": [
+              {
+               "programIdIndex": 2,
+               "accounts": [
+                0,
+                1
+               ],
+               "data": "3Bxs3zzLZLuLQEYX",
+               "stackHeight": 1
+              }
+             ]
+            }
+           },
+           "meta": {
+            "err": null,
+            "status": {
+             "Ok": null
+            },
+            "fee": 5000,
+            "preBalances": [
+             2000000000,
+             1000000000,
+             1
+            ],
+            "postBalances": [
+             999995000,
+             2000000000,
+             1
+            ],
+            "innerInstructions": [],
+            "logMessages": [
+             "Program 11111111111111111111111111111111 invoke [1]",
+             "Program 11111111111111111111111111111111 success"
+            ],
+            "preTokenBalances": [],
+            "postTokenBalances": [],
+            "rewards": [],
+            "loadedAddresses": {
+             "writable": [],
+             "readonly": []
+            },
+            "returnData": null,
+            "computeUnitsConsumed": 150
+           },
+           "version": "legacy"
+          }
+         ]
+        },
+        "short": {
+         "value": [
+          {
+           "slot": 486599482,
+           "blockTime": 1798761600,
+           "indexWithinBlock": 8,
+           "signature": "<signature>",
+           "err": null,
+           "status": {
+            "Ok": null
+           },
+           "truncated": true
+          }
+         ]
+        },
+        "test": {
+         "value": [
+          {
+           "slot": 0,
+           "blockTime": 1798761600,
+           "indexWithinBlock": 0,
+           "signature": "1111111111111111111111111111111111111111111111111111111111111111",
+           "err": null,
+           "status": {
+            "Ok": null
+           },
+           "test": true
+          }
+         ]
+        }
+       }
+      }
+     }
+    },
+    "responses": {
+     "2XX": {
+      "description": "any 2xx within 15 seconds counts as delivered; the answer's body is not read"
+     }
+    }
    }
   }
  }

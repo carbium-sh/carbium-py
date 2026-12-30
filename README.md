@@ -10,11 +10,13 @@ for your own wallet to sign, and `send_transaction` takes a transaction you sign
 with `encoding` set to `base64`. Every method it offers is served; what the services do not serve is not here.
 
 ```sh
+python3 -m venv .venv && . .venv/bin/activate
 pip install carbium
 ```
 
-Carbon Stream needs the extra: `pip install 'carbium[stream]'`. To update: `pip install -U carbium`; each version's
-notes are at https://github.com/carbium-sh/carbium-py/releases.
+On Debian and Ubuntu, `sudo apt install python3-venv` comes first. Carbon Stream needs the extra: `pip install
+'carbium[stream]'`. To update: `pip install -U carbium`; each version's notes are at
+https://github.com/carbium-sh/carbium-py/releases.
 
 ## Quick start
 
@@ -61,7 +63,9 @@ slot = carbium.rpc("getSlot", [{"commitment": "confirmed"}])
 # sendTransaction and two getBlock calls, DAS only with DAS.
 results = carbium.batch([("getSlot", []), ("getHealth", [])])
 
-# A transaction your own wallet signed, sent as base64. It is never sent twice.
+# A transaction your own wallet signed, sent as base64. It is never sent twice. With the package solders:
+# tx = VersionedTransaction.from_bytes(b64decode(swap["transaction"]))
+# signed_base64 = b64encode(bytes(VersionedTransaction(tx.message, [keypair]))).decode()
 signature = carbium.send_transaction(signed_base64, {"encoding": "base64"})
 
 # A quote, and one with an account cap (the transaction loads, or the router instruction lists, at most this many) and your own integrator fee.
@@ -89,6 +93,16 @@ SOL on it.
 
 A quote with no route under `maxAccounts` answers `-32055` (kind `route`): change the ask, a retry gives the same
 answer.
+
+Carbium's router fee depends on the pair: 0 between USDC and USDT and when SOL or USDC buys SPDR
+(`SPDRqi64yCd5seujmhHs6sdzCkkS5BqgJ4BN3arDDWA`), 0.02% between SOL and USDC and between any other two of USDC, USDT,
+PYUSD, USDG, USD1 and USDS, 0.05% for every other pair. `platformFee` in the quote names it, and is absent when no fee
+is taken: also on a very small amount, and for some Token-2022 tokens.
+
+From 1 January 2027 every quote plan has a number of quotes a month (https://carbium.sh/pricing.md). Past it, `quote`
+and `prices` on the free plan answer 402 with `reason` `FREE_QUOTES_SPENT` until the 1st of the next month, 00:00 UTC,
+or until you take a paid quote plan. On a paid plan they go on at up to 10 a second, once the quotes you added are used
+too, and above that answer 429 `QUOTES_SPENT`. The account client's `usage_quote()` says in `month` how many are used.
 
 Name the wallet that will sign with `user_pubkey=`: a wallet on Carbium's fee list is quoted with no router fee
 (`feeSkipped` is `"waived"` and `platformFee` absent) unless you ask an integrator fee. `usd=True` adds `srcAmountUsd`
@@ -140,7 +154,7 @@ doubling to 4 s, plus up to 250 ms of jitter, and tries at most 4 times unless t
 a 502 `response too large`, a 504 `upstream_slow` and the 503s that say no quote service stands behind the endpoint
 (`quote upstream not configured`, `swap upstream not configured`, `quote plane upstream not configured`). A hint over
 `max_hint_ms` (30 s by default) is not waited for: the error comes back at once with it in `retry_after_ms`.
-`send_transaction`, 401, 402 (credits exhausted), 403, bad params (apart from `get_transactions_for_address`'s `-32602`
+`send_transaction`, 401, 402 (credits, or the free plan's quotes of the month, used up), 403, bad params (apart from `get_transactions_for_address`'s `-32602`
 "the walk read no history", which is retried unless it names a token filter: then check the address, the commitment and
 the pagination token), unknown methods and every answer marked `retryable: false` are never retried. In a batch only the elements refused with `HISTORY_INDEX_UNAVAILABLE` or `das upstream timed out` are sent again,
 under the same limits and never when the batch holds a `sendTransaction`; what still fails comes back as that element's
@@ -153,8 +167,10 @@ refused, in any spelling: a key label (`c_serv_`, `c_acct_`, `whsec_`) anywhere 
 or `access_token`), in any case, also percent-encoded or split by a tab or line break; pass it as `api_key` or
 `session_token`, which go in a header. An http:// or ws:// endpoint is refused unless its host is loopback (localhost,
 127.0.0.0/8 or [::1]), so a plain-http endpoint on a LAN host no longer works: use https or wss. The check reads the URL
-only. A proxy set in the environment (`HTTP_PROXY`, `HTTPS_PROXY`) carries even a loopback request unless `NO_PROXY`
-names the host, and an `http_client` you pass in brings its own proxies, redirects and transport: both are outside it.
+only. A proxy set in the environment (`HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`) carries even a loopback request unless
+`NO_PROXY` names the host as the URL writes it, and an `http_client` you pass in brings its own proxies, redirects and
+transport: both are outside it. The WebSocket uses the proxy too. Carbon Stream reads only the lower-case names
+(`https_proxy`, `no_proxy`).
 
 ## WebSocket subscriptions (asyncio)
 
@@ -320,6 +336,9 @@ Body 51,200 bytes; a batch holds 1 to 100 calls with at most two permit methods,
 before sending it, a request error with no code; the door's own answer to one is 400 `-32600` `BATCH_PERMIT_CAP`); DAS only with DAS; the scans (`getTokenLargestAccounts` among them),
 `getSupply`, `getLargestAccounts`, the fee extras, `getTransactionsForAddress`, `prices`, `health`, `quote` and `swap`
 never batch; a method the services do not serve is refused before it is sent; token `batch` takes up to 500 mints.
+
+Every JSON-RPC call over HTTP names this package and its version in the header `solana-client` (`python/carbium@<version>`), so that we
+can count which versions are in use. It holds no key and nothing about your app.
 
 ## Contributing
 

@@ -2,18 +2,18 @@
 not serve is not offered. Results are the JSON the service sends, typed; nothing is validated or renamed."""
 from __future__ import annotations
 
-from typing import Any, Literal, NamedTuple, NotRequired, TypeAlias, TypedDict
+from typing import Any, Literal, NamedTuple, NotRequired, TypeAlias, TypedDict, overload
 
-Number: TypeAlias = int | float
+Number: TypeAlias = int | float  # what a param takes, and a result that can have a fraction
 
 
 class AccountInfo(TypedDict):
-    lamports: Number
+    lamports: int
     owner: Base58
     data: EncodedData
     executable: bool
-    rentEpoch: Number
-    space: NotRequired[Number]
+    rentEpoch: int
+    space: NotRequired[int]
 
 class AccountInfoConfig(TypedDict):
     commitment: NotRequired[Commitment]
@@ -24,13 +24,13 @@ class AccountInfoConfig(TypedDict):
 class Block(TypedDict):
     blockhash: Base58
     previousBlockhash: Base58
-    parentSlot: Number
-    blockHeight: Number | None
-    blockTime: Number | None
+    parentSlot: int
+    blockHeight: int | None
+    blockTime: int | None
     transactions: NotRequired[list[BlockTransactionsItem]]
     signatures: NotRequired[list[Base58]]
     rewards: NotRequired[list[Reward]]
-    numRewardPartitions: NotRequired[Number]
+    numRewardPartitions: NotRequired[int]
 
 class BlockTransactionsItem(TypedDict):
     transaction: EncodedTransaction
@@ -38,8 +38,8 @@ class BlockTransactionsItem(TypedDict):
     version: NotRequired[Literal['legacy', 0, 1]]
 
 class BlockCommitment(TypedDict):
-    commitment: list[Number] | None
-    totalStake: Number
+    commitment: list[int] | None
+    totalStake: int
 
 class BlockConfig(TypedDict):
     commitment: NotRequired[Commitment]
@@ -57,8 +57,8 @@ class BlockProduction(TypedDict):
     range: BlockProductionRange
 
 class BlockProductionRange(TypedDict):
-    firstSlot: Number
-    lastSlot: Number
+    firstSlot: int
+    lastSlot: int
 
 class BlockProductionConfig(TypedDict):
     commitment: NotRequired[Commitment]
@@ -77,15 +77,15 @@ class ClusterNode(TypedDict):
     rpc: str | None
     pubsub: NotRequired[str | None]
     version: str | None
-    featureSet: Number | None
-    shredVersion: Number | None
+    featureSet: int | None
+    shredVersion: int | None
 
 class CommitmentConfig(TypedDict):
     commitment: NotRequired[Commitment]
     minContextSlot: NotRequired[Number]
 
 class Context(TypedDict):
-    slot: Number
+    slot: int
     apiVersion: NotRequired[str]
 
 class DasAsset(TypedDict):
@@ -119,7 +119,7 @@ class DasAssetGroupingItem(TypedDict):
 
 class DasAssetCreatorsItem(TypedDict):
     address: Base58
-    share: Number
+    share: int
     verified: bool
 
 class DasAssetOwnership(TypedDict):
@@ -130,19 +130,19 @@ class DasAssetOwnership(TypedDict):
     owner: Base58
 
 class DasAssetList(TypedDict):
-    total: Number
-    limit: Number
-    page: NotRequired[Number]
+    total: int
+    limit: int
+    page: NotRequired[int]
     cursor: NotRequired[str]
     before: NotRequired[str]
     after: NotRequired[str]
     items: list[DasAsset]
-    grand_total: NotRequired[Number]
+    grand_total: NotRequired[int]
     nativeBalance: NotRequired[DasAssetListNativeBalance]
-    last_indexed_slot: NotRequired[Number]
+    last_indexed_slot: NotRequired[int]
 
 class DasAssetListNativeBalance(TypedDict):
-    lamports: Number
+    lamports: int
 
 class DasDisplayOptions(TypedDict):
     showFungible: NotRequired[bool]
@@ -160,15 +160,15 @@ class DasDisplayOptions(TypedDict):
 class DasEdition(TypedDict):
     mint: Base58
     edition_address: Base58
-    edition: Number
+    edition: int
 
 class DasEditionList(TypedDict):
-    total: Number
-    limit: Number
-    page: Number
+    total: int
+    limit: int
+    page: int
     master_edition_address: Base58
-    supply: Number
-    max_supply: Number | None
+    supply: int
+    max_supply: int | None
     editions: list[DasEdition]
 
 class DasGroupingValue1(TypedDict):
@@ -186,17 +186,17 @@ class DasTokenAccount(TypedDict):
     address: Base58
     mint: Base58
     owner: Base58
-    amount: Number
-    delegated_amount: Number
+    amount: int
+    delegated_amount: int
     frozen: bool
 
 class DasTokenAccountList(TypedDict):
-    total: Number
-    limit: Number
-    page: NotRequired[Number]
+    total: int
+    limit: int
+    page: NotRequired[int]
     cursor: NotRequired[str]
     token_accounts: list[DasTokenAccount]
-    last_indexed_slot: NotRequired[Number]
+    last_indexed_slot: NotRequired[int]
 
 class DataSlice(TypedDict):
     offset: Number
@@ -211,23 +211,23 @@ class EncodedTransactionValue2(TypedDict):
     accountKeys: list[TransactionAccountKey]
 
 class EpochInfo(TypedDict):
-    absoluteSlot: Number
-    blockHeight: Number
-    epoch: Number
-    slotIndex: Number
-    slotsInEpoch: Number
-    transactionCount: Number | None
+    absoluteSlot: int
+    blockHeight: int
+    epoch: int
+    slotIndex: int
+    slotsInEpoch: int
+    transactionCount: int | None
 
 class EpochSchedule(TypedDict):
-    slotsPerEpoch: Number
-    leaderScheduleSlotOffset: Number
+    slotsPerEpoch: int
+    leaderScheduleSlotOffset: int
     warmup: bool
-    firstNormalEpoch: Number
-    firstNormalSlot: Number
+    firstNormalEpoch: int
+    firstNormalSlot: int
 
 class HighestSnapshotSlot(TypedDict):
-    full: Number
-    incremental: Number | None
+    full: int
+    incremental: int | None
 
 class InflationGovernor(TypedDict):
     initial: Number
@@ -240,17 +240,17 @@ class InflationRate(TypedDict):
     total: Number
     validator: Number
     foundation: Number
-    epoch: Number
+    epoch: int
 
 class InflationReward(TypedDict):
-    epoch: Number
-    effectiveSlot: Number
-    amount: Number
-    postBalance: Number
-    commission: NotRequired[Number | None]
+    epoch: int
+    effectiveSlot: int
+    amount: int
+    postBalance: int
+    commission: NotRequired[int | None]
 
 class InnerInstructions(TypedDict):
-    index: Number
+    index: int
     instructions: list[Any]
 
 class KeyedAccount(TypedDict):
@@ -259,11 +259,11 @@ class KeyedAccount(TypedDict):
 
 class LargestAccount(TypedDict):
     address: Base58
-    lamports: Number
+    lamports: int
 
 class LatestBlockhash(TypedDict):
     blockhash: Base58
-    lastValidBlockHeight: Number
+    lastValidBlockHeight: int
 
 class LeaderScheduleConfig(TypedDict):
     commitment: NotRequired[Commitment]
@@ -279,40 +279,40 @@ class LogsFilterValue2(TypedDict):
 class ParsedData(TypedDict):
     program: str
     parsed: Any
-    space: Number
+    space: int
 
 class PerformanceSample(TypedDict):
-    slot: Number
-    numTransactions: Number
-    numNonVoteTransactions: NotRequired[Number]
-    numSlots: Number
-    samplePeriodSecs: Number
+    slot: int
+    numTransactions: int
+    numNonVoteTransactions: NotRequired[int]
+    numSlots: int
+    samplePeriodSecs: int
 
 class PriceNotification(TypedDict):
     solUsd: NotRequired[Number]
-    builtUnix: NotRequired[Number]
-    priced: NotRequired[Number]
-    stale: NotRequired[Number]
-    noroute: NotRequired[Number]
-    total: NotRequired[Number]
+    builtUnix: NotRequired[int]
+    priced: NotRequired[int]
+    stale: NotRequired[int]
+    noroute: NotRequired[int]
+    total: NotRequired[int]
     snapshot: bool
     rows: list[list[Base58 | Number | None | Base58 | None]]
 
 class Prices(TypedDict):
     solUsd: Number
-    builtUnix: Number
-    priced: Number
-    stale: Number
-    noroute: Number
-    total: Number
+    builtUnix: int
+    priced: int
+    stale: int
+    noroute: int
+    total: int
     rows: list[list[Base58 | Number | None | Number]]
 
 class PricesParams(TypedDict):
     mints: NotRequired[list[Base58]]
 
 class PrioritizationFee(TypedDict):
-    slot: Number
-    prioritizationFee: Number
+    slot: int
+    prioritizationFee: int
 
 class PriorityFeeEstimate(TypedDict):
     priorityFeeEstimate: NotRequired[Number]
@@ -380,7 +380,7 @@ class QnPriorityFees(TypedDict):
     recommended: Number
 
 class QnPriorityFeesContext(TypedDict):
-    slot: Number
+    slot: int
 
 class QnPriorityFeesParams(TypedDict):
     last_n_blocks: NotRequired[Number]
@@ -391,7 +391,7 @@ class Quote(TypedDict):
     srcAmountIn: str
     destAmountOut: str
     minAmountOut: str
-    slippageBps: Number
+    slippageBps: int
     swapMode: Literal['BaseIn']
     inputMint: Base58
     outputMint: Base58
@@ -410,12 +410,12 @@ class Quote(TypedDict):
 
 class QuotePlatformFee(TypedDict):
     amount: str
-    feeBps: Number
+    feeBps: int
     mint: Base58
 
 class QuoteIntegratorFee(TypedDict):
     amount: str
-    feeBps: Number
+    feeBps: int
     mint: Base58
     account: Base58
 
@@ -426,9 +426,9 @@ class QuoteHealth(TypedDict):
     families: list[str]
     poolStore: Any
     chainRpc: Any
-    priced: Number
-    total: Number
-    stale: Number
+    priced: int
+    total: int
+    stale: int
     tableAgeSecs: Number
     quote_refusal_ratio: Number
 
@@ -450,13 +450,13 @@ class QuoteParams(TypedDict):
 
 class Reward(TypedDict):
     pubkey: Base58
-    lamports: Number
-    postBalance: Number
+    lamports: int
+    postBalance: int
     rewardType: str | None
-    commission: NotRequired[Number | None]
+    commission: NotRequired[int | None]
 
 class RouteLeg(TypedDict):
-    hop: Number
+    hop: int
     percent: str
     swapInfo: RouteLegSwapInfo
 
@@ -500,10 +500,10 @@ class SendTransactionConfig(TypedDict):
 
 class SignatureInfo(TypedDict):
     signature: Base58
-    slot: Number
+    slot: int
     err: TransactionError | None
     memo: str | None
-    blockTime: Number | None
+    blockTime: int | None
     confirmationStatus: NotRequired[Commitment | None]
 
 class SignaturesForAddressConfig(TypedDict):
@@ -514,8 +514,8 @@ class SignaturesForAddressConfig(TypedDict):
     until: NotRequired[Base58]
 
 class SignatureStatus(TypedDict):
-    slot: Number
-    confirmations: Number | None
+    slot: int
+    confirmations: int | None
     err: TransactionError | None
     confirmationStatus: Commitment | None
     status: NotRequired[SignatureStatusStatus0 | SignatureStatusStatus1]
@@ -543,17 +543,17 @@ class SimulateTransactionResult(TypedDict):
     err: TransactionError | None
     logs: list[str] | None
     accounts: NotRequired[list[AccountInfo | None] | None]
-    unitsConsumed: NotRequired[Number]
+    unitsConsumed: NotRequired[int]
     returnData: NotRequired[SimulateTransactionResultReturnData0 | None]
     innerInstructions: NotRequired[list[InnerInstructions] | None]
     replacementBlockhash: NotRequired[SimulateTransactionResultReplacementBlockhash0 | None]
-    fee: NotRequired[Number | None]
-    preBalances: NotRequired[list[Number] | None]
-    postBalances: NotRequired[list[Number] | None]
+    fee: NotRequired[int | None]
+    preBalances: NotRequired[list[int] | None]
+    postBalances: NotRequired[list[int] | None]
     preTokenBalances: NotRequired[list[TokenBalance] | None]
     postTokenBalances: NotRequired[list[TokenBalance] | None]
     loadedAddresses: NotRequired[LoadedAddresses | None]
-    loadedAccountsDataSize: NotRequired[Number | None]
+    loadedAccountsDataSize: NotRequired[int | None]
 
 class SimulateTransactionResultReturnData0(TypedDict):
     programId: Base58
@@ -561,7 +561,7 @@ class SimulateTransactionResultReturnData0(TypedDict):
 
 class SimulateTransactionResultReplacementBlockhash0(TypedDict):
     blockhash: Base58
-    lastValidBlockHeight: Number
+    lastValidBlockHeight: int
 
 class SlotRange(TypedDict):
     gte: NotRequired[Number]
@@ -571,20 +571,20 @@ class SlotRange(TypedDict):
     eq: NotRequired[Number]
 
 class Supply(TypedDict):
-    total: Number
-    circulating: Number
-    nonCirculating: Number
+    total: int
+    circulating: int
+    nonCirculating: int
     nonCirculatingAccounts: list[Base58]
 
 class Swap(TypedDict):
     transaction: Base64
     blockhash: Base58
-    lastValidBlockHeight: Number
+    lastValidBlockHeight: int
     minAmountOut: str
-    computeUnitLimit: Number
+    computeUnitLimit: int
     priorityFeeLamports: str
     rentLamports: str | None
-    ataCreates: Number
+    ataCreates: int
     txVersion: NotRequired[Literal[1]]
     swapTag: NotRequired[Literal[1]]
     feeSkipped: NotRequired[Literal['waived', 'no_sol']]
@@ -597,13 +597,6 @@ class Swap(TypedDict):
     lendLamports: NotRequired[str]
     payerMaxLamports: NotRequired[str]
     payerAccounts: NotRequired[list[SwapPayerAccount]]
-
-class SwapRouteRerouted(TypedDict):
-    why: str
-    deadPool: NotRequired[Base58]
-    quotedOut: str
-    reroutedOut: str
-    floor: str
 
 class SwapParams(TypedDict):
     quote_id: str
@@ -625,12 +618,12 @@ class TokenAccountsFilterValue1(TypedDict):
 
 class TokenAmount(TypedDict):
     amount: str
-    decimals: Number
+    decimals: int
     uiAmount: Number | None
     uiAmountString: str
 
 class TokenBalance(TypedDict):
-    accountIndex: Number
+    accountIndex: int
     mint: Base58
     owner: NotRequired[Base58]
     programId: NotRequired[Base58]
@@ -638,7 +631,7 @@ class TokenBalance(TypedDict):
 
 class TokenLargestAccount(TypedDict):
     amount: str
-    decimals: Number
+    decimals: int
     uiAmount: Number | None
     uiAmountString: str
     address: Base58
@@ -657,17 +650,17 @@ class TransactionConfig(TypedDict):
 
 class TransactionMeta(TypedDict):
     err: TransactionError | None
-    fee: Number
-    preBalances: list[Number]
-    postBalances: list[Number]
+    fee: int
+    preBalances: list[int]
+    postBalances: list[int]
     innerInstructions: NotRequired[list[InnerInstructions] | None]
     preTokenBalances: NotRequired[list[TokenBalance] | None]
     postTokenBalances: NotRequired[list[TokenBalance] | None]
     logMessages: NotRequired[list[str] | None]
     loadedAddresses: NotRequired[LoadedAddresses]
     returnData: NotRequired[TransactionMetaReturnData0 | None]
-    computeUnitsConsumed: NotRequired[Number]
-    costUnits: NotRequired[Number]
+    computeUnitsConsumed: NotRequired[int]
+    costUnits: NotRequired[int]
     rewards: NotRequired[list[Reward] | None]
     status: NotRequired[TransactionMetaStatus0 | TransactionMetaStatus1]
 
@@ -681,20 +674,6 @@ class TransactionMetaStatus0(TypedDict):
 class TransactionMetaStatus1(TypedDict):
     Err: TransactionError
 
-class TransactionsForAddress(TypedDict):
-    data: list[SignatureInfo | TransactionsForAddressDataItem1]
-    paginationToken: str | None
-    historyFloor: NotRequired[Number]
-    droppedRows: NotRequired[Number]
-
-class TransactionsForAddressDataItem1(TypedDict):
-    transactionIndex: Number
-    slot: Number
-    transaction: EncodedTransaction
-    meta: TransactionMeta | None
-    blockTime: NotRequired[Number | None]
-    version: NotRequired[Literal['legacy', 0, 1]]
-
 class TransactionsForAddressConfig(TypedDict):
     commitment: NotRequired[Commitment]
     minContextSlot: NotRequired[Number]
@@ -706,33 +685,24 @@ class TransactionsForAddressConfig(TypedDict):
     paginationToken: NotRequired[str]
     filters: NotRequired[TransactionsForAddressConfigFilters]
 
-class TransactionsForAddressConfigFilters(TypedDict):
-    slot: NotRequired[SlotRange]
-    blockTime: NotRequired[SlotRange]
-    status: NotRequired[HistoryStatusFilter]
-    tokenAccounts: NotRequired[HistoryTokenAccounts]
-    tokenTransfer: NotRequired[TransactionsForAddressConfigFiltersTokenTransfer]
-
-TransactionsForAddressConfigFiltersTokenTransfer = TypedDict("TransactionsForAddressConfigFiltersTokenTransfer", {"with": NotRequired["Base58"], "mint": NotRequired["Base58"], "direction": NotRequired["TransferDirection"], "amount": NotRequired["SlotRange"]})
-
 class TransactionWithMeta(TypedDict):
-    slot: Number
+    slot: int
     transaction: EncodedTransaction
     meta: TransactionMeta | None
-    blockTime: NotRequired[Number | None]
+    blockTime: NotRequired[int | None]
     version: NotRequired[Literal['legacy', 0, 1]]
 
-Version = TypedDict("Version", {"solana-core": "str", "feature-set": NotRequired["Number"]})
+Version = TypedDict("Version", {"solana-core": "str", "feature-set": NotRequired["int"]})
 
 class VoteAccount(TypedDict):
     votePubkey: Base58
     nodePubkey: Base58
-    activatedStake: Number
+    activatedStake: int
     epochVoteAccount: bool
-    commission: Number
-    lastVote: Number
-    epochCredits: list[list[Number]]
-    rootSlot: Number
+    commission: int
+    lastVote: int
+    epochCredits: list[list[int]]
+    rootSlot: int
 
 class VoteAccounts(TypedDict):
     current: list[VoteAccount]
@@ -761,7 +731,7 @@ class WithContext_BlockNotification(TypedDict):
     value: WithContext_BlockNotificationValue
 
 class WithContext_BlockNotificationValue(TypedDict):
-    slot: Number
+    slot: int
     err: TransactionError | None
     block: Block | None
 
@@ -800,11 +770,11 @@ class WithContext_LogsNotificationValue(TypedDict):
 
 class WithContext_number(TypedDict):
     context: Context
-    value: Number
+    value: int
 
 class WithContext_number_null(TypedDict):
     context: Context
-    value: Number | None
+    value: int | None
 
 class WithContext_SignatureNotification(TypedDict):
     context: Context
@@ -832,6 +802,86 @@ class WithContext_TokenAmount(TypedDict):
 class WithContext_TokenLargestAccount_array(TypedDict):
     context: Context
     value: list[TokenLargestAccount]
+
+class SwapRouteRerouted(TypedDict):
+    why: str
+    deadPool: NotRequired[Base58]
+    quotedOut: str
+    reroutedOut: str
+    floor: str
+
+class TransactionsForAddressConfigFilters(TypedDict):
+    slot: NotRequired[SlotRange]
+    blockTime: NotRequired[SlotRange]
+    status: NotRequired[HistoryStatusFilter]
+    tokenAccounts: NotRequired[HistoryTokenAccounts]
+    tokenTransfer: NotRequired[TransactionsForAddressConfigFiltersTokenTransfer]
+
+TransactionsForAddressConfigFiltersTokenTransfer = TypedDict("TransactionsForAddressConfigFiltersTokenTransfer", {"with": NotRequired["Base58"], "mint": NotRequired["Base58"], "direction": NotRequired["TransferDirection"], "amount": NotRequired["SlotRange"]})
+
+class SponsoredSwap(TypedDict):
+    transaction: Base64
+    blockhash: Base58
+    lastValidBlockHeight: int
+    minAmountOut: str
+    computeUnitLimit: int
+    priorityFeeLamports: str
+    rentLamports: str | None
+    ataCreates: int
+    txVersion: NotRequired[Literal[1]]
+    swapTag: NotRequired[Literal[1]]
+    feeSkipped: NotRequired[Literal['waived', 'no_sol']]
+    routeRerouted: NotRequired[SwapRouteRerouted]
+    feePayer: Base58
+    gaslessAdvanceLamports: NotRequired[str]
+    gaslessReimburseLamports: NotRequired[str]
+    repaid: Literal[False]
+    networkFeeLamports: str
+    lendLamports: str
+    payerMaxLamports: str
+    payerAccounts: list[SwapPayerAccount]
+
+class TransactionsForAddressDataItem1(TypedDict):
+    transactionIndex: int
+    slot: int
+    transaction: EncodedTransaction
+    meta: TransactionMeta | None
+    blockTime: NotRequired[int | None]
+    version: NotRequired[Literal['legacy', 0, 1]]
+
+class TransactionsForAddressSignatures(TypedDict):
+    data: list[SignatureInfo]
+    paginationToken: str | None
+    historyFloor: NotRequired[int]
+    droppedRows: NotRequired[int]
+
+class TransactionsForAddressSignaturesConfig(TypedDict):
+    commitment: NotRequired[Commitment]
+    minContextSlot: NotRequired[Number]
+    encoding: NotRequired[TransactionEncoding]
+    maxSupportedTransactionVersion: NotRequired[Number]
+    limit: NotRequired[Number]
+    transactionDetails: NotRequired[Literal['signatures']]
+    sortOrder: NotRequired[SortOrder]
+    paginationToken: NotRequired[str]
+    filters: NotRequired[TransactionsForAddressConfigFilters]
+
+class TransactionsForAddressFull(TypedDict):
+    data: list[TransactionsForAddressDataItem1]
+    paginationToken: str | None
+    historyFloor: NotRequired[int]
+    droppedRows: NotRequired[int]
+
+class TransactionsForAddressFullConfig(TypedDict):
+    commitment: NotRequired[Commitment]
+    minContextSlot: NotRequired[Number]
+    encoding: NotRequired[TransactionEncoding]
+    maxSupportedTransactionVersion: NotRequired[Number]
+    limit: NotRequired[Number]
+    transactionDetails: Literal['full']
+    sortOrder: NotRequired[SortOrder]
+    paginationToken: NotRequired[str]
+    filters: NotRequired[TransactionsForAddressConfigFilters]
 
 class GetBlocksConfig(TypedDict):
     commitment: NotRequired[Commitment]
@@ -901,13 +951,13 @@ EncodedTransaction: TypeAlias = list[str | BinaryEncoding] | EncodedTransactionV
 Encoding: TypeAlias = Literal['base58', 'base64', 'base64+zstd', 'jsonParsed']
 HistoryStatusFilter: TypeAlias = Literal['succeeded', 'failed', 'any']
 HistoryTokenAccounts: TypeAlias = Literal['none', 'balanceChanged', 'all']
-Record_Base58_number_array: TypeAlias = dict[str, list[Number]]
+Record_Base58_number_array: TypeAlias = dict[str, list[int]]
 LeaderSchedule: TypeAlias = Record_Base58_number_array | None
 LogsFilter: TypeAlias = Literal['all'] | Literal['allWithVotes'] | LogsFilterValue2
 MemcmpEncoding: TypeAlias = BinaryEncoding | Literal['bytes']
 PriorityLevel: TypeAlias = Literal['Min', 'Low', 'Medium', 'High', 'VeryHigh', 'UnsafeMax']
 ProgramSubscribeFilter: TypeAlias = ProgramSubscribeFilterValue0 | ProgramSubscribeFilterValue1
-Record_Base58_number_number: TypeAlias = dict[str, list[Number]]
+Record_Base58_number_number: TypeAlias = dict[str, list[int]]
 Record_string_number: TypeAlias = dict[str, Number]
 Record_string_unknown: TypeAlias = dict[str, Any]
 SettledCommitment: TypeAlias = Literal['confirmed', 'finalized']
@@ -916,6 +966,7 @@ TokenAccountsFilter: TypeAlias = TokenAccountsFilterValue0 | TokenAccountsFilter
 TransactionDetails: TypeAlias = Literal['full', 'accounts', 'signatures', 'none']
 TransactionEncoding: TypeAlias = Literal['json', 'jsonParsed', 'base58', 'base64']
 TransactionError: TypeAlias = str | Record_string_unknown
+TransactionsForAddress: TypeAlias = TransactionsForAddressSignatures | TransactionsForAddressFull
 TransferDirection: TypeAlias = Literal['in', 'out', 'any']
 
 
@@ -1056,19 +1107,19 @@ class RpcMethods:
     def get_block_commitment(self, slot: Number) -> BlockCommitment:
         return self._call("getBlockCommitment", _positional(slot))
 
-    def get_block_height(self, config: CommitmentConfig | None = None) -> Number:
+    def get_block_height(self, config: CommitmentConfig | None = None) -> int:
         return self._call("getBlockHeight", _positional(config))
 
     def get_block_production(self, config: BlockProductionConfig | None = None) -> WithContext_BlockProduction:
         return self._call("getBlockProduction", _positional(config))
 
-    def get_blocks(self, start_slot: Number, end_slot: Number | None = None, config: GetBlocksConfig | None = None) -> list[Number]:
+    def get_blocks(self, start_slot: Number, end_slot: Number | None = None, config: GetBlocksConfig | None = None) -> list[int]:
         return self._call("getBlocks", _positional(start_slot, end_slot, config))
 
-    def get_blocks_with_limit(self, start_slot: Number, limit: Number, config: GetBlocksWithLimitConfig | None = None) -> list[Number]:
+    def get_blocks_with_limit(self, start_slot: Number, limit: Number, config: GetBlocksWithLimitConfig | None = None) -> list[int]:
         return self._call("getBlocksWithLimit", _positional(start_slot, limit, config))
 
-    def get_block_time(self, slot: Number) -> Number | None:
+    def get_block_time(self, slot: Number) -> int | None:
         return self._call("getBlockTime", _positional(slot))
 
     def get_cluster_nodes(self) -> list[ClusterNode]:
@@ -1083,7 +1134,7 @@ class RpcMethods:
     def get_fee_for_message(self, message: Base64, config: CommitmentConfig | None = None) -> WithContext_number_null:
         return self._call("getFeeForMessage", _positional(message, config))
 
-    def get_first_available_block(self) -> Number:
+    def get_first_available_block(self) -> int:
         return self._call("getFirstAvailableBlock", _positional())
 
     def get_genesis_hash(self) -> Base58:
@@ -1116,13 +1167,13 @@ class RpcMethods:
     def get_leader_schedule(self, slot: Number | None | None = None, config: LeaderScheduleConfig | None = None) -> LeaderSchedule:
         return self._call("getLeaderSchedule", _positional(slot, config))
 
-    def get_max_retransmit_slot(self) -> Number:
+    def get_max_retransmit_slot(self) -> int:
         return self._call("getMaxRetransmitSlot", _positional())
 
-    def get_max_shred_insert_slot(self) -> Number:
+    def get_max_shred_insert_slot(self) -> int:
         return self._call("getMaxShredInsertSlot", _positional())
 
-    def get_minimum_balance_for_rent_exemption(self, data_length: Number, config: GetMinimumBalanceForRentExemptionConfig | None = None) -> Number:
+    def get_minimum_balance_for_rent_exemption(self, data_length: Number, config: GetMinimumBalanceForRentExemptionConfig | None = None) -> int:
         return self._call("getMinimumBalanceForRentExemption", _positional(data_length, config))
 
     def get_multiple_accounts(self, pubkeys: list[Base58], config: AccountInfoConfig | None = None) -> WithContext_AccountInfo_null_array:
@@ -1149,7 +1200,7 @@ class RpcMethods:
     def get_signature_statuses(self, signatures: list[Base58], config: GetSignatureStatusesConfig | None = None) -> WithContext_SignatureStatus_null_array:
         return self._call("getSignatureStatuses", _positional(signatures, config))
 
-    def get_slot(self, config: CommitmentConfig | None = None) -> Number:
+    def get_slot(self, config: CommitmentConfig | None = None) -> int:
         return self._call("getSlot", _positional(config))
 
     def get_slot_leader(self, config: CommitmentConfig | None = None) -> Base58:
@@ -1185,10 +1236,16 @@ class RpcMethods:
     def get_transaction(self, signature: Base58, config: TransactionConfig | None = None) -> TransactionWithMeta | None:
         return self._call("getTransaction", _positional(signature, config))
 
-    def get_transaction_count(self, config: CommitmentConfig | None = None) -> Number:
+    def get_transaction_count(self, config: CommitmentConfig | None = None) -> int:
         return self._call("getTransactionCount", _positional(config))
 
-    def get_transactions_for_address(self, address: Base58, config: TransactionsForAddressConfig | None = None) -> TransactionsForAddress:
+    @overload
+    def get_transactions_for_address(self, address: Base58, config: TransactionsForAddressSignaturesConfig | None = None) -> TransactionsForAddressSignatures: ...
+    @overload
+    def get_transactions_for_address(self, address: Base58, config: TransactionsForAddressFullConfig) -> TransactionsForAddressFull: ...
+    @overload
+    def get_transactions_for_address(self, address: Base58, config: TransactionsForAddressConfig | None = None) -> TransactionsForAddress: ...
+    def get_transactions_for_address(self, address: Base58, config: Any = None) -> TransactionsForAddress:
         return self._call("getTransactionsForAddress", _positional(address, config))
 
     def get_version(self) -> Version:
@@ -1203,7 +1260,7 @@ class RpcMethods:
     def is_blockhash_valid(self, blockhash: Base58, config: CommitmentConfig | None = None) -> WithContext_boolean:
         return self._call("isBlockhashValid", _positional(blockhash, config))
 
-    def minimum_ledger_slot(self) -> Number:
+    def minimum_ledger_slot(self) -> int:
         return self._call("minimumLedgerSlot", _positional())
 
     def prices(self, *, mints: list[Base58] | None = None) -> Prices:
@@ -1270,19 +1327,19 @@ class AsyncRpcMethods:
     async def get_block_commitment(self, slot: Number) -> BlockCommitment:
         return await self._call("getBlockCommitment", _positional(slot))
 
-    async def get_block_height(self, config: CommitmentConfig | None = None) -> Number:
+    async def get_block_height(self, config: CommitmentConfig | None = None) -> int:
         return await self._call("getBlockHeight", _positional(config))
 
     async def get_block_production(self, config: BlockProductionConfig | None = None) -> WithContext_BlockProduction:
         return await self._call("getBlockProduction", _positional(config))
 
-    async def get_blocks(self, start_slot: Number, end_slot: Number | None = None, config: GetBlocksConfig | None = None) -> list[Number]:
+    async def get_blocks(self, start_slot: Number, end_slot: Number | None = None, config: GetBlocksConfig | None = None) -> list[int]:
         return await self._call("getBlocks", _positional(start_slot, end_slot, config))
 
-    async def get_blocks_with_limit(self, start_slot: Number, limit: Number, config: GetBlocksWithLimitConfig | None = None) -> list[Number]:
+    async def get_blocks_with_limit(self, start_slot: Number, limit: Number, config: GetBlocksWithLimitConfig | None = None) -> list[int]:
         return await self._call("getBlocksWithLimit", _positional(start_slot, limit, config))
 
-    async def get_block_time(self, slot: Number) -> Number | None:
+    async def get_block_time(self, slot: Number) -> int | None:
         return await self._call("getBlockTime", _positional(slot))
 
     async def get_cluster_nodes(self) -> list[ClusterNode]:
@@ -1297,7 +1354,7 @@ class AsyncRpcMethods:
     async def get_fee_for_message(self, message: Base64, config: CommitmentConfig | None = None) -> WithContext_number_null:
         return await self._call("getFeeForMessage", _positional(message, config))
 
-    async def get_first_available_block(self) -> Number:
+    async def get_first_available_block(self) -> int:
         return await self._call("getFirstAvailableBlock", _positional())
 
     async def get_genesis_hash(self) -> Base58:
@@ -1330,13 +1387,13 @@ class AsyncRpcMethods:
     async def get_leader_schedule(self, slot: Number | None | None = None, config: LeaderScheduleConfig | None = None) -> LeaderSchedule:
         return await self._call("getLeaderSchedule", _positional(slot, config))
 
-    async def get_max_retransmit_slot(self) -> Number:
+    async def get_max_retransmit_slot(self) -> int:
         return await self._call("getMaxRetransmitSlot", _positional())
 
-    async def get_max_shred_insert_slot(self) -> Number:
+    async def get_max_shred_insert_slot(self) -> int:
         return await self._call("getMaxShredInsertSlot", _positional())
 
-    async def get_minimum_balance_for_rent_exemption(self, data_length: Number, config: GetMinimumBalanceForRentExemptionConfig | None = None) -> Number:
+    async def get_minimum_balance_for_rent_exemption(self, data_length: Number, config: GetMinimumBalanceForRentExemptionConfig | None = None) -> int:
         return await self._call("getMinimumBalanceForRentExemption", _positional(data_length, config))
 
     async def get_multiple_accounts(self, pubkeys: list[Base58], config: AccountInfoConfig | None = None) -> WithContext_AccountInfo_null_array:
@@ -1363,7 +1420,7 @@ class AsyncRpcMethods:
     async def get_signature_statuses(self, signatures: list[Base58], config: GetSignatureStatusesConfig | None = None) -> WithContext_SignatureStatus_null_array:
         return await self._call("getSignatureStatuses", _positional(signatures, config))
 
-    async def get_slot(self, config: CommitmentConfig | None = None) -> Number:
+    async def get_slot(self, config: CommitmentConfig | None = None) -> int:
         return await self._call("getSlot", _positional(config))
 
     async def get_slot_leader(self, config: CommitmentConfig | None = None) -> Base58:
@@ -1399,10 +1456,16 @@ class AsyncRpcMethods:
     async def get_transaction(self, signature: Base58, config: TransactionConfig | None = None) -> TransactionWithMeta | None:
         return await self._call("getTransaction", _positional(signature, config))
 
-    async def get_transaction_count(self, config: CommitmentConfig | None = None) -> Number:
+    async def get_transaction_count(self, config: CommitmentConfig | None = None) -> int:
         return await self._call("getTransactionCount", _positional(config))
 
-    async def get_transactions_for_address(self, address: Base58, config: TransactionsForAddressConfig | None = None) -> TransactionsForAddress:
+    @overload
+    async def get_transactions_for_address(self, address: Base58, config: TransactionsForAddressSignaturesConfig | None = None) -> TransactionsForAddressSignatures: ...
+    @overload
+    async def get_transactions_for_address(self, address: Base58, config: TransactionsForAddressFullConfig) -> TransactionsForAddressFull: ...
+    @overload
+    async def get_transactions_for_address(self, address: Base58, config: TransactionsForAddressConfig | None = None) -> TransactionsForAddress: ...
+    async def get_transactions_for_address(self, address: Base58, config: Any = None) -> TransactionsForAddress:
         return await self._call("getTransactionsForAddress", _positional(address, config))
 
     async def get_version(self) -> Version:
@@ -1417,7 +1480,7 @@ class AsyncRpcMethods:
     async def is_blockhash_valid(self, blockhash: Base58, config: CommitmentConfig | None = None) -> WithContext_boolean:
         return await self._call("isBlockhashValid", _positional(blockhash, config))
 
-    async def minimum_ledger_slot(self) -> Number:
+    async def minimum_ledger_slot(self) -> int:
         return await self._call("minimumLedgerSlot", _positional())
 
     async def prices(self, *, mints: list[Base58] | None = None) -> Prices:
