@@ -313,7 +313,7 @@ created = account.webhooks_create({"key_id": keys[0]["key_id"], "url": "https://
 result = account.webhooks_test(created["webhook"]["webhook_id"])  # read result["outcome"]
 ```
 
-Every operation of the account API has one call, generated from its description, 56 in all. The names are the
+Every operation of the account API has one call, generated from its description, 57 in all. The names are the
 TypeScript SDK's in snake case: `keys_list`, `keys_create`, `keys_rotate`, `webhooks_test`, `usage_daily`,
 `account_balance`, `self`, `activity`, and so on. Path ids are integers. A call that takes a session (made by a
 sign-in) is refused before it is sent when the client holds only an account key: pass `session_token=` for those.
@@ -333,7 +333,8 @@ sent = account.partners_request({"id": request_id, "kind": "other", "name": "Ada
                                  "message": "We would like to show your quotes in our app.", "details": {"subject": "Quotes in our app"}})
 ```
 
-`sent["reference"]` names the request to support. A 400 names the first wrong answer in the error's `data`: `field`, `code` and `reason`.
+`sent["reference"]` names the request to support. To ask for a sponsored plan too, add `"sponsor": "yes"` with `sponsor_plan`, `sponsor_months` and
+`sponsor_use`: the choices are in `questions["common"]`. A 400 names the first wrong answer in the error's `data`: `field`, `code` and `reason`.
 
 ## DCA API
 

@@ -1765,6 +1765,9 @@
      },
      "terms_version": {
       "type": "string"
+     },
+     "lang": {
+      "type": "string"
      }
     },
     "required": [
@@ -1794,6 +1797,9 @@
       "type": "string"
      },
      "terms_version": {
+      "type": "string"
+     },
+     "lang": {
       "type": "string"
      }
     },
@@ -1829,6 +1835,12 @@
      },
      "tier": {
       "type": "string"
+     },
+     "lang": {
+      "type": [
+       "string",
+       "null"
+      ]
      }
     },
     "required": [
@@ -1837,7 +1849,42 @@
      "wallet",
      "status",
      "created_at",
-     "tier"
+     "tier",
+     "lang"
+    ]
+   },
+   "signup.LangReq": {
+    "type": "object",
+    "properties": {
+     "lang": {
+      "type": "string",
+      "enum": [
+       "en",
+       "es",
+       "ja",
+       "pt",
+       "ko",
+       "zh",
+       "id",
+       "de",
+       "fr",
+       "it"
+      ]
+     }
+    },
+    "required": [
+     "lang"
+    ]
+   },
+   "signup.LangResp": {
+    "type": "object",
+    "properties": {
+     "lang": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "lang"
     ]
    },
    "signup.SessionResp": {
@@ -2054,6 +2101,9 @@
       "$ref": "#/components/schemas/signup.PowInput"
      },
      "terms_version": {
+      "type": "string"
+     },
+     "lang": {
       "type": "string"
      }
     },
@@ -2297,6 +2347,18 @@
       "type": "string"
      },
      "handle": {
+      "type": "string"
+     },
+     "sponsor": {
+      "type": "string"
+     },
+     "sponsor_plan": {
+      "type": "string"
+     },
+     "sponsor_months": {
+      "type": "string"
+     },
+     "sponsor_use": {
       "type": "string"
      },
      "message": {
@@ -5191,7 +5253,7 @@
     "tags": [
      "Usage"
     ],
-    "summary": "[{key_id, rps_current, class_rps}]: calls a second over the last 20 s for each live key, in all and per method class",
+    "summary": "[{key_id, rps_current, class_rps}]: calls a second over 20 s, up to 6 s ago, for each live key, in all and per method class",
     "description": "Request: none.",
     "security": [
      {
@@ -5204,7 +5266,7 @@
     "x-scope": "usage:read",
     "responses": {
      "200": {
-      "description": "[{key_id, rps_current, class_rps}]: calls a second over the last 20 s for each live key, in all and per method class",
+      "description": "[{key_id, rps_current, class_rps}]: calls a second over 20 s, up to 6 s ago, for each live key, in all and per method class",
       "headers": {
        "x-request-id": {
         "$ref": "#/components/headers/RequestId"
@@ -5615,6 +5677,7 @@
          "status": "active",
          "created_at": "2027-01-01T00:00:00Z",
          "tier": "dev",
+         "lang": null,
          "term": {
           "tier": "dev",
           "status": "active",
@@ -5660,6 +5723,71 @@
      },
      "default": {
       "$ref": "#/components/responses/Failure"
+     }
+    }
+   },
+   "patch": {
+    "operationId": "patch_v1_account",
+    "tags": [
+     "Account"
+    ],
+    "summary": "{lang}: the language of the account's emails and dashboard",
+    "description": "Request: {lang}: en, es, ja, pt, ko, zh, id, de, fr or it.",
+    "security": [
+     {
+      "session": []
+     }
+    ],
+    "x-scope": null,
+    "responses": {
+     "200": {
+      "description": "{lang}: the language of the account's emails and dashboard",
+      "headers": {
+       "x-request-id": {
+        "$ref": "#/components/headers/RequestId"
+       }
+      },
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/signup.LangResp"
+        },
+        "example": {
+         "lang": "es"
+        }
+       }
+      }
+     },
+     "400": {
+      "$ref": "#/components/responses/BadRequest"
+     },
+     "401": {
+      "$ref": "#/components/responses/Unauthorized"
+     },
+     "403": {
+      "$ref": "#/components/responses/Forbidden"
+     },
+     "422": {
+      "$ref": "#/components/responses/Unreadable"
+     },
+     "429": {
+      "$ref": "#/components/responses/TooMany"
+     },
+     "default": {
+      "$ref": "#/components/responses/Failure"
+     }
+    },
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/signup.LangReq"
+       },
+       "example": {
+        "lang": "es"
+       }
+      }
      }
     }
    },
@@ -6912,7 +7040,7 @@
      "Partners"
     ],
     "summary": "202 {id, reference, kind}: the request is stored and we answer by email. A 400 names the field and the reason; 429 after 5 requests a day per address or per account, and after 20 wrong proofs of work in 10 minutes",
-    "description": "Request: {id, kind, name, email, company, website, handle, message, details, source, pow}: kind (an id from GET /v1/partners) and the common answers beside each other, the kind's own under details (a choice's id, a list of ids or addresses, else a text); id is your own UUID; pow from GET /v1/signup/challenge, left out with an account API key or a session. Safe to repeat with the same id: it is stored once. An answer changed under an id already stored is not kept: give it a new id.",
+    "description": "Request: {id, kind, name, email, company, website, handle, sponsor, sponsor_plan, sponsor_months, sponsor_use, message, details, source, pow}: kind (an id from GET /v1/partners) and the common answers beside each other, the kind's own under details (a choice's id, a list of ids or addresses, else a text; products is what you are interested in, a list any kind takes); id is your own UUID; pow from GET /v1/signup/challenge, left out with an account API key or a session. Safe to repeat with the same id: it is stored once. An answer changed under an id already stored is not kept: give it a new id.",
     "security": [
      {},
      {
@@ -7231,7 +7359,8 @@
           "wallet": null,
           "status": "active",
           "created_at": "2027-01-01T00:00:00Z",
-          "tier": "dev"
+          "tier": "dev",
+          "lang": null
          }
         }
        }
