@@ -122,7 +122,7 @@ def test_a_429_with_no_retry_hint_the_registration_cap_is_not_retryable(planted)
 def test_a_call_the_held_credential_cannot_make_is_refused_before_it_is_sent(planted):
     a, s, none = key_client(planted), session_client(planted), CarbiumAccount(base_url=planted.url)
     for call in (lambda: a.create_account_api_key({"name": "cli", "access": "read"}), a.list_account_api_keys, lambda: a.reveal_key_secret(1),
-                 lambda: a.billing_checkout({"tier": "dev"}), a.logout, lambda: a.account_delete({"confirm": "DELETE"})):
+                 lambda: a.billing_checkout({"tier": "dev"}), a.logout, lambda: a.account_delete({"confirm": "DELETE"}), lambda: a.set_language({"lang": "es"})):
         e = failure(call)
         assert e.kind == "auth" and "takes a session token; this client holds an account key" in e.message
     assert "takes an account key; this client holds a session token" in failure(s.self).message
@@ -156,6 +156,26 @@ def test_a_session_mints_and_revokes_account_keys_lists_keys_and_reveals_a_secre
     assert planted.routes == ["POST /v1/account/api-keys", "GET /v1/keys", "POST /v1/keys/1/secret", "DELETE /v1/account/api-keys/9"]
     assert all(r["headers"]["authorization"] == f"Bearer {SESSION}" for r in planted.requests)
     assert planted.requests[0]["json"] == {"name": "cli", "access": "read", "expires_in_days": 90}
+
+
+def test_the_account_answers_its_language_and_a_session_sets_it(planted):
+    from typing import get_type_hints
+
+    from carbium._account_gen import SignupAccountFull, SignupLangResp
+
+    planted.answer(200, {"account_id": 1, "lang": None}).answer(200, {"lang": "es"}).answer(200, {"lang": "de"})
+    s = session_client(planted)
+    assert s.account_get()["lang"] is None and s.set_language({"lang": "es"}) == {"lang": "es"}
+
+    async def run():
+        async with AsyncCarbiumAccount(session_token=SESSION, base_url=planted.url) as a:
+            return await a.set_language({"lang": "de"})
+
+    assert asyncio.run(run()) == {"lang": "de"}
+    assert planted.routes == ["GET /v1/account", "PATCH /v1/account", "PATCH /v1/account"]
+    assert [r["json"] for r in planted.requests[1:]] == [{"lang": "es"}, {"lang": "de"}]
+    assert planted.requests[1]["headers"]["authorization"] == f"Bearer {SESSION}"
+    assert get_type_hints(SignupAccountFull)["lang"] == str | None and get_type_hints(SignupLangResp) == {"lang": str}
 
 
 def test_path_ids_are_integers_and_a_name_is_one_encoded_segment(planted):
@@ -274,6 +294,19 @@ def test_a_partner_request_goes_out_as_given_with_the_key_and_its_202_is_typed(p
         assert get_type_hints(client_type.partners_request)["return"] is PartnersStored
     hints = get_type_hints(PartnersRequest, include_extras=True)
     assert (hints["id"], hints["details"]) == (str, dict[str, str | list[str]])  # both required: the caller makes the id
+
+
+def test_a_partner_request_can_ask_for_a_sponsored_plan(planted):
+    from typing import NotRequired, get_type_hints
+
+    from carbium._account_gen import PartnersRequest
+
+    sponsored = {**PARTNER_REQUEST, "sponsor": "yes", "sponsor_plan": "dev", "sponsor_months": "3", "sponsor_use": "Quotes in our wallet."}
+    planted.answer(202, {"id": PARTNER_REQUEST["id"], "reference": "6f1c1b7e", "kind": "wallet"})
+    key_client(planted).partners_request(sponsored)
+    assert planted.requests[0]["json"] == sponsored
+    hints = get_type_hints(PartnersRequest, include_extras=True)  # plain texts: the choices come from partners_questions and may change
+    assert {hints[name] for name in ("sponsor", "sponsor_plan", "sponsor_months", "sponsor_use")} == {NotRequired[str]}
 
 
 def test_a_refused_partner_request_names_the_field_the_code_and_the_reason(planted):

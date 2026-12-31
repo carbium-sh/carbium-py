@@ -45,6 +45,7 @@ NAMES = {
     "GET /v1/usage/latency": "usage_latency",
     "GET /v1/usage/quote": "usage_quote",
     "GET /v1/account": "account_get",
+    "PATCH /v1/account": "set_language",
     "DELETE /v1/account": "account_delete",
     "GET /v1/account/deletion": "account_deletion",
     "GET /v1/balance": "account_balance",
@@ -76,7 +77,11 @@ NAMES = {
     "POST /v1/billing/renewal": "billing_cancel_renewal",
     "DELETE /v1/billing/renewal": "billing_resume_renewal",
 }
-KEPT = {("UsageQuotePeak", "at"): "str"}  # published as str; the description's str | None waits for the next breaking version
+KEPT = {  # what would break code typed against a published version waits for the next breaking one
+    ("UsageQuotePeak", "at"): "str",  # published as str; the description says str | None
+    # Always answered, yet new: required, it would refuse an account dict written before it.
+    **{(name, "lang"): "NotRequired[str | None]" for name in ("SignupAccountView", "SignupAccountFull", "WalletLinkedResp")},
+}
 CREDENTIALS = {"accountApiKey": "key", "session": "session"}  # a requirement of {} means no credential: "none"
 
 

@@ -320,6 +320,7 @@ class SignupPinStartReq(TypedDict):
     email: str
     pow: SignupPowInput
     terms_version: str
+    lang: NotRequired[str]
 
 class SignupPinStartResp(TypedDict):
     pin_token: str
@@ -328,6 +329,7 @@ class SignupPinVerifyReq(TypedDict):
     pin_token: str
     code: str
     terms_version: NotRequired[str]
+    lang: NotRequired[str]
 
 class SignupAccountView(TypedDict):
     account_id: int
@@ -336,6 +338,13 @@ class SignupAccountView(TypedDict):
     status: str
     created_at: str
     tier: str
+    lang: NotRequired[str | None]
+
+class SignupLangReq(TypedDict):
+    lang: Literal['en', 'es', 'ja', 'pt', 'ko', 'zh', 'id', 'de', 'fr', 'it']
+
+class SignupLangResp(TypedDict):
+    lang: str
 
 class SignupSessionResp(TypedDict):
     session_token: str
@@ -378,6 +387,7 @@ class SignupAccountFull(TypedDict):
     status: str
     created_at: str
     tier: str
+    lang: NotRequired[str | None]
     term: SignupTermView | None
     payments: list[SignupPaymentView]
 
@@ -388,6 +398,7 @@ class WalletWalletReq(TypedDict):
     signature: NotRequired[str]
     pow: NotRequired[SignupPowInput]
     terms_version: NotRequired[str]
+    lang: NotRequired[str]
 
 class WalletLoginReq(TypedDict):
     step: Literal['challenge', 'verify']
@@ -396,6 +407,7 @@ class WalletLoginReq(TypedDict):
     signature: NotRequired[str]
     pow: NotRequired[SignupPowInput]
     terms_version: NotRequired[str]
+    lang: NotRequired[str]
 
 class WalletLinkReq(TypedDict):
     step: Literal['nonce', 'link']
@@ -404,6 +416,7 @@ class WalletLinkReq(TypedDict):
     signature: NotRequired[str]
     pow: NotRequired[SignupPowInput]
     terms_version: NotRequired[str]
+    lang: NotRequired[str]
 
 class WalletChallengeResp(TypedDict):
     nonce_token: str
@@ -416,6 +429,7 @@ class WalletLinkedResp(TypedDict):
     status: str
     created_at: str
     tier: str
+    lang: NotRequired[str | None]
     session_token: str
 
 class PartnersField(TypedDict):
@@ -457,6 +471,10 @@ class PartnersRequest(TypedDict):
     company: str
     website: NotRequired[str]
     handle: NotRequired[str]
+    sponsor: NotRequired[str]
+    sponsor_plan: NotRequired[str]
+    sponsor_months: NotRequired[str]
+    sponsor_use: NotRequired[str]
     message: str
     details: dict[str, str | list[str]]
     source: NotRequired[str]
@@ -765,6 +783,7 @@ OPERATIONS: dict[str, Operation] = {
     "usage_latency": Operation("GET", "/v1/usage/latency", ('key', 'session')),
     "usage_quote": Operation("GET", "/v1/usage/quote", ('key', 'session')),
     "account_get": Operation("GET", "/v1/account", ('key', 'session')),
+    "set_language": Operation("PATCH", "/v1/account", ('session',)),
     "account_delete": Operation("DELETE", "/v1/account", ('session',)),
     "account_balance": Operation("GET", "/v1/balance", ('key', 'session')),
     "account_invoices": Operation("GET", "/v1/invoices", ('key', 'session')),
@@ -900,7 +919,7 @@ class AccountMethods:
         return self._request("usage_per_key", "/v1/keys/usage")
 
     def usage_load(self) -> list[KeysKeyLoad]:
-        """GET /v1/keys/load: [{key_id, rps_current, class_rps}]: calls a second over the last 20 s for each live key, in all and per method class. Request: none."""
+        """GET /v1/keys/load: [{key_id, rps_current, class_rps}]: calls a second over 20 s, up to 6 s ago, for each live key, in all and per method class. Request: none."""
         return self._request("usage_load", "/v1/keys/load")
 
     def usage_hourly(self, *, from_: str | None = None, to: str | None = None, key_id: int | None = None) -> list[UsageHourRow]:
@@ -918,6 +937,10 @@ class AccountMethods:
     def account_get(self) -> SignupAccountFull:
         """GET /v1/account: {account_id, email, wallet, status, created_at, tier, term, payments}: the plan and its term, and the last 24 payments. Request: none."""
         return self._request("account_get", "/v1/account")
+
+    def set_language(self, body: SignupLangReq) -> SignupLangResp:
+        """PATCH /v1/account: {lang}: the language of the account's emails and dashboard. Request: {lang}: en, es, ja, pt, ko, zh, id, de, fr or it."""
+        return self._request("set_language", "/v1/account", body=body)
 
     def account_delete(self, body: CloseDeleteBody) -> CloseDeleted:
         """DELETE /v1/account: {deleted, keys_revoked, renewals_stopped}. Request: {confirm}: exactly "DELETE". GET /v1/account/deletion shows first what this ends, and changes nothing."""
@@ -988,7 +1011,7 @@ class AccountMethods:
         return self._request("partners_questions", "/v1/partners")
 
     def partners_request(self, body: PartnersRequest) -> PartnersStored:
-        """POST /v1/partners: 202 {id, reference, kind}: the request is stored and we answer by email. A 400 names the field and the reason; 429 after 5 requests a day per address or per account, and after 20 wrong proofs of work in 10 minutes. Request: {id, kind, name, email, company, website, handle, message, details, source, pow}: kind (an id from GET /v1/partners) and the common answers beside each other, the kind's own under details (a choice's id, a list of ids or addresses, else a text); id is your own UUID; pow from GET /v1/signup/challenge, left out with an account API key or a session. Safe to repeat with the same id: it is stored once. An answer changed under an id already stored is not kept: give it a new id."""
+        """POST /v1/partners: 202 {id, reference, kind}: the request is stored and we answer by email. A 400 names the field and the reason; 429 after 5 requests a day per address or per account, and after 20 wrong proofs of work in 10 minutes. Request: {id, kind, name, email, company, website, handle, sponsor, sponsor_plan, sponsor_months, sponsor_use, message, details, source, pow}: kind (an id from GET /v1/partners) and the common answers beside each other, the kind's own under details (a choice's id, a list of ids or addresses, else a text; products is what you are interested in, a list any kind takes); id is your own UUID; pow from GET /v1/signup/challenge, left out with an account API key or a session. Safe to repeat with the same id: it is stored once. An answer changed under an id already stored is not kept: give it a new id."""
         return self._request("partners_request", "/v1/partners", body=body)
 
     def plans(self) -> BillingPlansResp:
@@ -1131,7 +1154,7 @@ class AsyncAccountMethods:
         return await self._request("usage_per_key", "/v1/keys/usage")
 
     async def usage_load(self) -> list[KeysKeyLoad]:
-        """GET /v1/keys/load: [{key_id, rps_current, class_rps}]: calls a second over the last 20 s for each live key, in all and per method class. Request: none."""
+        """GET /v1/keys/load: [{key_id, rps_current, class_rps}]: calls a second over 20 s, up to 6 s ago, for each live key, in all and per method class. Request: none."""
         return await self._request("usage_load", "/v1/keys/load")
 
     async def usage_hourly(self, *, from_: str | None = None, to: str | None = None, key_id: int | None = None) -> list[UsageHourRow]:
@@ -1149,6 +1172,10 @@ class AsyncAccountMethods:
     async def account_get(self) -> SignupAccountFull:
         """GET /v1/account: {account_id, email, wallet, status, created_at, tier, term, payments}: the plan and its term, and the last 24 payments. Request: none."""
         return await self._request("account_get", "/v1/account")
+
+    async def set_language(self, body: SignupLangReq) -> SignupLangResp:
+        """PATCH /v1/account: {lang}: the language of the account's emails and dashboard. Request: {lang}: en, es, ja, pt, ko, zh, id, de, fr or it."""
+        return await self._request("set_language", "/v1/account", body=body)
 
     async def account_delete(self, body: CloseDeleteBody) -> CloseDeleted:
         """DELETE /v1/account: {deleted, keys_revoked, renewals_stopped}. Request: {confirm}: exactly "DELETE". GET /v1/account/deletion shows first what this ends, and changes nothing."""
@@ -1219,7 +1246,7 @@ class AsyncAccountMethods:
         return await self._request("partners_questions", "/v1/partners")
 
     async def partners_request(self, body: PartnersRequest) -> PartnersStored:
-        """POST /v1/partners: 202 {id, reference, kind}: the request is stored and we answer by email. A 400 names the field and the reason; 429 after 5 requests a day per address or per account, and after 20 wrong proofs of work in 10 minutes. Request: {id, kind, name, email, company, website, handle, message, details, source, pow}: kind (an id from GET /v1/partners) and the common answers beside each other, the kind's own under details (a choice's id, a list of ids or addresses, else a text); id is your own UUID; pow from GET /v1/signup/challenge, left out with an account API key or a session. Safe to repeat with the same id: it is stored once. An answer changed under an id already stored is not kept: give it a new id."""
+        """POST /v1/partners: 202 {id, reference, kind}: the request is stored and we answer by email. A 400 names the field and the reason; 429 after 5 requests a day per address or per account, and after 20 wrong proofs of work in 10 minutes. Request: {id, kind, name, email, company, website, handle, sponsor, sponsor_plan, sponsor_months, sponsor_use, message, details, source, pow}: kind (an id from GET /v1/partners) and the common answers beside each other, the kind's own under details (a choice's id, a list of ids or addresses, else a text; products is what you are interested in, a list any kind takes); id is your own UUID; pow from GET /v1/signup/challenge, left out with an account API key or a session. Safe to repeat with the same id: it is stored once. An answer changed under an id already stored is not kept: give it a new id."""
         return await self._request("partners_request", "/v1/partners", body=body)
 
     async def plans(self) -> BillingPlansResp:
