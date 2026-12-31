@@ -333,8 +333,8 @@ sent = account.partners_request({"id": request_id, "kind": "other", "name": "Ada
                                  "message": "We would like to show your quotes in our app.", "details": {"subject": "Quotes in our app"}})
 ```
 
-`sent["reference"]` names the request to support. To ask for a sponsored plan too, add `sponsor`, `sponsor_plan`, `sponsor_months` and `sponsor_use`: the
-choices are in `questions["common"]`. A 400 names the first wrong answer in the error's `data`: `field`, `code` and `reason`.
+`sent["reference"]` names the request to support. To ask for a sponsored plan too, add `"sponsor": "yes"` with `sponsor_plan`, `sponsor_months` and
+`sponsor_use`: the choices are in `questions["common"]`. A 400 names the first wrong answer in the error's `data`: `field`, `code` and `reason`.
 
 ## DCA API
 
